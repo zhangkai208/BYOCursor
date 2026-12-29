@@ -295,14 +295,6 @@ dialog::backdrop {
 .dot.configured {
   background: var(--accent);
 }
-.draft-action,
-.capture {
-  flex-shrink: 0;
-}
-.draft-action:disabled {
-  color: #81869a;
-  background: white;
-}
 .model:disabled {
   cursor: default;
 }
@@ -312,14 +304,29 @@ dialog::backdrop {
 .control {
   flex-shrink: 0;
 }
-
-@media (max-width: 910px) {
-  .shell:not(.folded) .composer > div {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .shell:not(.folded) .model:first-child {
-    max-width: 100%;
-    flex-basis: 100%;
-  }
+.task-hint {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 10px 5px 0;
+  overflow-wrap: anywhere;
+}
+.result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #eff9f4;
+  color: #247051;
+  font-size: 13px;
+  padding: 10px 14px;
+  margin-top: 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.result svg {
+  flex: none;
+}
+.failure {
+  background: #fff5e8;
+  color: #99450d;
 }

@@ -21,7 +21,17 @@ const server = createServer(async (req, res) => {
   try {
     let body = ''
     for await (const part of req) body += part
-    const [text, photo] = JSON.parse(body).messages[0].content
+    const content = JSON.parse(body).messages[0].content
+    if (typeof content === 'string') {
+      assert.ok(content.includes(goal))
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ action: 'control' }) } }],
+        }),
+      )
+      return
+    }
+    const [text, photo] = content
     const prompt = text.text
     assert.ok(prompt.includes(goal))
     assert.match(photo.image_url.url, /^data:image\/jpeg;base64,\/9j\//)

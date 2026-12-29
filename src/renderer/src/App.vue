@@ -1,12 +1,9 @@
 <script setup lang="ts">
-import { ref, nextTick, onMounted } from 'vue'
+import { computed, ref, nextTick, onMounted } from 'vue'
 import {
   ArrowUpRight,
-  Bookmark,
-  Check,
+  ArrowUp,
   ChevronDown,
-  Info,
-  MousePointerClick,
   History,
   PanelLeft,
   Plus,
@@ -14,18 +11,21 @@ import {
   ScanLine,
   ShieldCheck,
   SquarePen,
-  CalendarDays,
+  Search,
+  FolderOpen,
+  LoaderCircle,
+  CheckCircle2,
+  CircleAlert,
 } from '@lucide/vue'
 import CursorArt from './CursorArt.vue'
-
 import ModelSettings from './ModelSettings.vue'
 import VisionDialog from './VisionDialog.vue'
 import type { ModelProfile } from '../../shared/types'
-
+import { localCommand, destinations, applications } from '../../shared/command'
 const examples = [
-  { title: '查看版本', icon: Info, text: '打开关于页面，告诉我当前应用的版本号。' },
-  { title: '查看下个月', icon: CalendarDays, text: '把日历翻到下个月，告诉我第一天是星期几。' },
-  { title: '翻到下一页', icon: ArrowUpRight, text: '点击下一页，告诉我新页面的标题。' },
+  { title: '搜索开源项目', icon: Search, text: '用 Chrome 在 GitHub 搜索 Electron 桌面应用' },
+  { title: '打开下载目录', icon: FolderOpen, text: '打开下载文件夹' },
+  { title: '分析窗口报错', icon: ScanLine, text: '帮我看看这个报错，说明原因和处理办法。' },
 ]
 const collapsed = ref(false)
 const input = ref<HTMLTextAreaElement>()
@@ -42,38 +42,110 @@ onMounted(async () => {
   }
 })
 const text = ref('')
-const drafts = ref<string[]>([])
-const saved = ref(false)
+const recent = ref<string[]>([])
+const busy = ref(false)
+const message = ref('')
+const error = ref('')
+const local = computed(() => localCommand(text.value))
+const hint = computed(() => {
+  const cmd = local.value
+  if (!text.value.trim()) return 'Enter 执行 · Shift + Enter 换行'
+  if (!cmd)
+    return profile.value
+      ? `仅发送任务文字至 ${new URL(profile.value.baseUrl).host} 理解意图`
+      : '这条指令需要配置模型'
+  switch (cmd.action) {
+    case 'open':
+      return `本地打开 · ${applications[cmd.app]}`
+    case 'web':
+      return `${cmd.query ? '搜索' : '打开'} ${destinations[cmd.site].name} · 不调用模型`
+    case 'url':
+      return '确认网址后打开 · 不调用模型'
+    case 'observe':
+      return '选择窗口或粘贴图片 · 只读问答'
+    case 'control':
+      return '选择窗口 · 点击前逐步确认'
+    default:
+      return '未识别到可用动作'
+  }
+})
 function compose(value = '') {
+  if (busy.value) return
   text.value = value
-  saved.value = false
+  message.value = error.value = ''
   nextTick(() => input.value?.focus())
-}
-function saveDraft() {
-  const value = text.value.trim()
-  if (!value) return
-  drafts.value = [value, ...drafts.value.filter((d) => d !== value)]
-  saved.value = true
 }
 function onSaved(next: ModelProfile) {
   profile.value = next
   loadError.value = false
+  error.value = ''
+}
+function keydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  if (!event.repeat) void execute()
+}
+function windowCancel() {
+  void window.byocursor.cancelRequest()
+}
+async function execute() {
+  const goal = text.value.trim()
+  if (!goal || busy.value) return
+  message.value = error.value = ''
+  if (!window.byocursor) {
+    error.value = '请在 Windows 桌面端执行。'
+    return
+  }
+  if (!local.value && !profile.value) {
+    settings.value?.open()
+    return
+  }
+  busy.value = true
+  try {
+    const result = await window.byocursor.runTask(goal, profile.value ? { ...profile.value } : null)
+    if ('error' in result) {
+      error.value = result.error
+      return
+    }
+    recent.value = [goal, ...recent.value.filter((item) => item !== goal)].slice(0, 12)
+    if ('window' in result) vision.value?.open(goal, result.window === 'control')
+    else message.value = result.message
+  } catch {
+    error.value = '任务未完成，请检查桌面应用状态。'
+  } finally {
+    busy.value = false
+  }
 }
 </script>
-
 <template>
   <div class="shell" :class="{ folded: collapsed }">
     <aside v-if="!collapsed">
       <div class="brand"><CursorArt small />BYOCursor</div>
-      <button class="new" @click="compose()"><Plus :size="17" />新建任务</button>
-      <div class="section"><History :size="14" />本次草稿</div>
-      <div class="drafts">
-        <span v-if="!drafts.length" class="empty">还没有保存的草稿</span>
-        <button v-for="draft in drafts" :key="draft" :title="draft" @click="compose(draft)">
-          <SquarePen :size="15" /><span class="truncate">{{ draft }}</span>
+      <button class="new" :disabled="busy" @click="compose()"><Plus :size="17" />新建任务</button>
+      <div class="section">
+        <History :size="14" />最近任务<button
+          v-if="recent.length"
+          class="ml-auto"
+          @click="recent = []"
+        >
+          清空
         </button>
       </div>
-      <button class="settings" @click="settings?.open()"><Settings2 :size="17" />模型设置</button>
+      <div class="drafts">
+        <span v-if="!recent.length" class="empty">仅保留本次会话</span>
+        <button
+          v-for="item in recent"
+          :disabled="busy"
+          :key="item"
+          :title="item"
+          @click="compose(item)"
+        >
+          <SquarePen :size="15" /><span class="truncate">{{ item }}</span>
+        </button>
+      </div>
+      <button class="settings" :disabled="busy" @click="settings?.open()">
+        <Settings2 :size="17" />模型设置
+      </button>
     </aside>
     <main>
       <header>
@@ -95,50 +167,55 @@ function onSaved(next: ModelProfile) {
               ref="input"
               v-model="text"
               aria-label="任务描述"
+              :readonly="busy"
               maxlength="3000"
-              placeholder="描述目标，例如：帮我翻到下一页，看看标题是什么…"
-              @input="saved = false"
-              @keydown.ctrl.enter.prevent="saveDraft"
+              placeholder="例如：用 Chrome 在 GitHub 搜索 Electron 桌面应用…"
+              @input="message = error = ''"
+              @keydown="keydown"
             />
             <div class="flex items-center justify-between gap-2">
-              <button class="model mr-auto min-w-0" @click="settings?.open()">
+              <button class="model min-w-0" :disabled="busy" @click="settings?.open()">
                 <span class="dot" :class="{ configured: profile }"></span
                 ><span class="truncate">{{
                   profile?.model ?? (loadError ? '读取设置失败' : '配置模型')
                 }}</span
                 ><ChevronDown :size="14" />
               </button>
-              <button
-                class="model draft-action"
-                title="保存到本次会话 (Ctrl + Enter)"
-                :disabled="!text.trim() || saved"
-                @click="saveDraft"
-              >
-                <component :is="saved ? Check : Bookmark" :size="15" />{{
-                  saved ? '已保存' : '保存草稿'
-                }}
+              <button v-if="busy" class="model shrink-0" @click="windowCancel">
+                <LoaderCircle class="animate-spin" :size="15" />取消
               </button>
-              <button class="model capture" @click="vision?.open(text)">
-                <ScanLine :size="16" />截图问答</button
-              ><button
-                class="primary control"
-                :disabled="!text.trim()"
-                @click="vision?.open(text, true)"
-              >
-                <MousePointerClick :size="16" />AI 操控
+              <button v-else class="primary control" :disabled="!text.trim()" @click="execute">
+                {{ text.trim() && !local ? (profile ? '发送指令' : '配置模型') : '执行'
+                }}<ArrowUp :size="16" />
               </button>
             </div>
+            <div class="task-hint" aria-live="polite">
+              {{ busy ? (local ? '正在处理…' : '正在理解指令…') : hint }}
+            </div>
           </div>
-          <div class="mt-5 text-xs text-gray-500">试试这些任务 · 请选择有对应按钮的窗口</div>
+          <div
+            v-if="message || error"
+            class="result"
+            :class="{ failure: error }"
+            :role="error ? 'alert' : 'status'"
+          >
+            <component :is="error ? CircleAlert : CheckCircle2" :size="16" />{{ error || message }}
+          </div>
+          <div class="mt-5 text-xs text-gray-500">试试这些任务</div>
           <div class="examples">
-            <button v-for="item in examples" :key="item.title" @click="compose(item.text)">
+            <button
+              v-for="item in examples"
+              :key="item.title"
+              :disabled="busy"
+              @click="compose(item.text)"
+            >
               <span><component :is="item.icon" :size="17" /></span>{{ item.title
               }}<ArrowUpRight :size="14" />
             </button>
           </div>
         </div>
       </div>
-      <footer><ShieldCheck :size="15" />仅操作选定窗口 · AI 每次建议一个按钮，确认后才点击</footer>
+      <footer><ShieldCheck :size="15" />简单指令本地处理 · 发送截图和点击窗口前需确认</footer>
     </main>
     <VisionDialog ref="vision" :profile="profile" @settings="settings?.open()" />
     <ModelSettings ref="settings" :current="profile" @saved="onSaved" />

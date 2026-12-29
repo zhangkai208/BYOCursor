@@ -54,7 +54,7 @@ app.once('browser-window-created', (_, win) => {
       const run = (fn, ...args) =>
         win.webContents.executeJavaScript(`(${fn})(...${JSON.stringify(args)})`)
       assert.equal(await run(() => typeof window.require), 'undefined')
-      assert.equal(await run(() => !!document.querySelector('button.capture')), true)
+      assert.equal(await run(() => !!document.querySelector('button.control')), true)
       assert.equal(await run(() => window.byocursor.loadProfile()), null)
       console.log('PASS renderer, isolated preload and fresh profile')
       const form = {
@@ -265,7 +265,11 @@ app.once('browser-window-created', (_, win) => {
           if (tracks.length === 2) setTimeout(() => draw('seagreen'), 140)
           return stream
         }
-        document.querySelector('button.capture').click()
+        const task = document.querySelector('textarea[aria-label="任务描述"]')
+        task.value = '看看当前画面'
+        task.dispatchEvent(new Event('input'))
+        await Promise.resolve()
+        document.querySelector('button.control').click()
         const pick = async () => (await waitFor('.vision .windows button')).click()
         const refresh = () => document.querySelector('.vision .toolbar button').click()
         await pick()

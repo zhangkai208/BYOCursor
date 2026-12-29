@@ -22,7 +22,11 @@ export interface VisionInput extends WireOptions {
   image: string
 }
 export type VisionResult = { error: string } | { answer: string }
+export type NoteStage = 'planning' | 'opening' | 'ready' | 'writing' | 'verifying'
+export type NoteResult = { written: number } | { error: string }
 export interface DesktopBridge {
+  runNote(task: string, target: ModelProfile): Promise<NoteResult>
+  onNoteStage(callback: (stage: NoteStage) => void): () => void
   askImage(input: VisionInput): Promise<VisionResult>
   listWindows(): Promise<WindowChoice[]>
   armWindow(ticket: string): Promise<boolean>

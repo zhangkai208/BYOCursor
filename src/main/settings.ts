@@ -1,19 +1,24 @@
-import { endpoints, wireOptions } from '../shared/protocol'
+import { endpoints, sameTarget, wireOptions } from '../shared/protocol'
 import { validQuestion } from './vision'
 import { bindCapture } from './capture'
-import { connection, listModels, chat, messageFor } from './provider'
+import { connection, listModels, chat, messageFor, planNote } from './provider'
 import {
   app,
   dialog,
   ipcMain,
   safeStorage,
+  globalShortcut,
   type BrowserWindow,
   type IpcMainInvokeEvent,
 } from 'electron'
+import { writeNote } from './notepad'
 import { join } from 'node:path'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { prepareProfile, publicProfile, type StoredProfile } from './profile'
 import type {
+  NoteStage,
+  NoteResult,
+  ModelProfile,
   ProfileInput,
   SaveResult,
   ProbeResult,
@@ -76,6 +81,59 @@ export function bindSettings(win: BrowserWindow) {
         if (kind === 'list') return { models: await listModels(config, signal) }
         return { message: await chat(config, signal) }
       })
+    },
+  )
+  ipcMain.handle(
+    'note:run',
+    async (event, task: string, target: ModelProfile): Promise<NoteResult> => {
+      authorize(event)
+      if (
+        typeof task !== 'string' ||
+        !task.trim() ||
+        task.length > 3000 ||
+        !target ||
+        !win.isFocused()
+      )
+        return { error: '请在 BYOCursor 前台输入写作任务。' }
+      if (process.platform !== 'win32') return { error: '记事本执行仅支持 Windows。' }
+      const shortcut = 'Control+Alt+F8'
+      let submitted = false
+      const result = await run<NoteResult>(90000, async (signal) => {
+        const cancel = active!
+        if (!globalShortcut.register(shortcut, () => cancel.abort()))
+          return { error: '停止快捷键 Ctrl + Alt + F8 被占用，未启动任务。' }
+        try {
+          const saved = await read()
+          if (!saved || saved.model !== target.model || !sameTarget(saved, target))
+            return { error: '模型配置已变化，请重新检查设置。' }
+          const progress = (stage: NoteStage) => {
+            if (stage === 'writing') submitted = true
+            if (!signal.aborted && !win.isDestroyed()) win.webContents.send('note:stage', stage)
+          }
+          const config = await connection(
+            { ...publicProfile(saved), apiKey: '', keepKey: true },
+            saved,
+            decrypt,
+          )
+          signal.throwIfAborted()
+          progress('planning')
+          const text = await planNote(config, task.trim(), signal)
+          signal.throwIfAborted()
+          if (!win.isFocused()) return { error: 'BYOCursor 已离开前台，未操作记事本。' }
+          progress('opening')
+          const executable = join(
+            app.isPackaged ? process.resourcesPath : join(__dirname, '..'),
+            'controller',
+            'NotepadController.exe',
+          )
+          return await writeNote(executable, text, signal, progress)
+        } finally {
+          globalShortcut.unregister(shortcut)
+        }
+      })
+      if (submitted && 'error' in result)
+        return { error: result.error + ' 请确认当前标签页，已写入的文字不会自动撤销。' }
+      return result
     },
   )
   ipcMain.handle('model:vision', async (event, input: VisionInput): Promise<VisionResult> => {

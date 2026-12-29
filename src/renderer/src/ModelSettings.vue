@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { LockKeyhole, X } from '@lucide/vue'
 import type { ModelProfile } from '../../shared/types'
 
@@ -20,10 +20,46 @@ const model = ref('')
 const apiKey = ref('')
 const remove = ref(false)
 const error = ref('')
-const busy = ref(false)
+const saving = ref(false)
+const checking = ref<'list' | 'probe' | null>(null)
+const busy = computed(() => saving.value || !!checking.value)
+const models = ref<string[]>([])
+const status = ref('')
+watch([base, apiKey, model, remove], () => {
+  status.value = error.value = ''
+})
+watch([base, apiKey, remove], () => {
+  models.value = []
+})
+function values() {
+  return { baseUrl: base.value, model: model.value, apiKey: apiKey.value, keepKey: keep.value }
+}
+async function probe(kind: 'list' | 'probe') {
+  if (!desktop || busy.value) return
+  checking.value = kind
+  status.value = error.value = ''
+  if (kind === 'list') models.value = []
+  try {
+    const result = await window.byocursor.probe(kind, values())
+    if ('error' in result) error.value = result.error
+    else if ('models' in result) {
+      models.value = result.models
+      status.value = `已获取 ${models.value.length} 个模型，请在模型名称中选择或输入。`
+    } else status.value = result.message
+  } catch {
+    error.value = '桌面服务不可用。'
+  } finally {
+    checking.value = null
+  }
+}
+function cancel() {
+  void window.byocursor.cancelRequest()
+}
 const same = computed(() => base.value.trim().replace(/\/+$/, '') === props.current?.baseUrl)
 const keep = computed(() => !!props.current?.hasKey && same.value && !remove.value)
 function open() {
+  models.value = []
+  status.value = ''
   base.value = props.current?.baseUrl ?? ''
   selected.value = presets.find((p) => p.url === base.value)?.url ?? ''
   model.value = props.current?.model ?? ''
@@ -43,16 +79,11 @@ function changeBase() {
   error.value = ''
 }
 async function save() {
-  if (busy.value) return
+  if (busy.value || !desktop) return
   error.value = ''
-  busy.value = true
+  saving.value = true
   try {
-    const result = await window.byocursor.saveProfile({
-      baseUrl: base.value,
-      model: model.value,
-      apiKey: apiKey.value,
-      keepKey: keep.value,
-    })
+    const result = await window.byocursor.saveProfile(values())
     if ('error' in result) {
       error.value = result.error
       return
@@ -62,7 +93,7 @@ async function save() {
   } catch {
     error.value = '未连接到桌面进程，无法保存。'
   } finally {
-    busy.value = false
+    saving.value = false
   }
 }
 </script>
@@ -87,14 +118,13 @@ async function save() {
           <X :size="18" />
         </button>
       </div>
-      <p v-if="desktop">当前仅保存一套配置，不会发起网络请求。</p>
+      <p v-if="desktop">
+        保存不联网。获取列表和测试会访问下方地址，测试会发送固定短文本，可能计费。
+      </p>
       <p v-else>网页仅供预览，请在桌面版中配置和保存密钥。</p>
       <fieldset :disabled="busy">
         <label
-          >模型服务<select
-            v-model="selected"
-            @change="selectPreset"
-          >
+          >模型服务<select v-model="selected" @change="selectPreset">
             <option v-for="p in presets" :key="p.name" :value="p.url">{{ p.name }}</option>
           </select></label
         >
@@ -110,9 +140,13 @@ async function save() {
             @input="changeBase"
         /></label>
         <p>远程服务仅支持 HTTPS，本机可用 HTTP。</p>
+        <datalist id="available-models">
+          <option v-for="id in models" :key="id" :value="id" />
+        </datalist>
         <label
           >模型名称<input
             v-model="model"
+            list="available-models"
             required
             maxlength="256"
             placeholder="填写服务商提供的模型 ID"
@@ -136,19 +170,55 @@ async function save() {
         <p v-else-if="desktop" class="flex items-center gap-1">
           <LockKeyhole :size="13" />Key 由 Windows 加密后保存在本机。
         </p>
+        <div class="flex gap-2 mt-4" v-if="desktop">
+          <button class="test" type="button" :disabled="!base.trim()" @click="probe('list')">
+            {{ checking === 'list' ? '获取中…' : '获取模型' }}
+          </button>
+          <button
+            class="test"
+            type="button"
+            :disabled="!base.trim() || !model.trim()"
+            @click="probe('probe')"
+          >
+            {{ checking === 'probe' ? '测试中…' : '测试连接' }}
+          </button>
+        </div>
+        <select
+          v-if="models.length"
+          aria-label="已获取的模型"
+          :value="models.includes(model) ? model : ''"
+          @change="model = ($event.target as HTMLSelectElement).value"
+        >
+          <option disabled value="">从列表中选择模型</option>
+          <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
+        </select>
+        <p role="status" v-if="status" class="success">{{ status }}</p>
         <div v-if="error" role="alert" class="notice">{{ error }}</div>
         <div class="flex justify-end gap-2 mt-6">
           <button type="button" class="px-4" @click="dialog?.close()">取消</button>
           <button class="primary" :disabled="!desktop || !model.trim() || !base.trim()">
-            {{ busy ? '正在保存…' : '保存设置' }}
+            {{ saving ? '正在保存…' : '保存设置' }}
           </button>
         </div>
       </fieldset>
+      <button v-if="checking" class="test mt-2" type="button" @click="cancel">取消请求</button>
     </form>
   </dialog>
 </template>
 
 <style scoped>
+.test {
+  padding: 7px 12px;
+  font-size: 13px;
+  background: #f1f2fb;
+  color: #444ab6;
+}
+.test:disabled {
+  opacity: 0.55;
+}
+.success {
+  color: #207059;
+}
 p {
   font-size: 12px;
   color: var(--muted);

@@ -12,6 +12,13 @@ app.setPath('sessionData', dir)
 delete process.env.ELECTRON_RENDERER_URL
 const fixture = 'byocursor-test-only'
 const calls = []
+const ids = [
+  'mock',
+  'mock-vision',
+  'mock-vision-fast',
+  'other',
+  ...Array.from({ length: 10 }, (_, i) => 'test-' + i),
+]
 const server = createServer((req, res) => {
   const messages = req.url.startsWith('/api/anthropic/')
   const validAuth = messages
@@ -25,7 +32,7 @@ const server = createServer((req, res) => {
   res.end(
     JSON.stringify(
       req.url.endsWith('/v1/models')
-        ? { data: [{ id: 'mock' }] }
+        ? { data: ids.map((id) => ({ id })) }
         : messages
           ? { content: [{ type: 'text', text: 'OK' }] }
           : { choices: [{ message: { content: 'OK' } }] },
@@ -64,7 +71,7 @@ app.once('browser-window-created', (_, win) => {
       console.log('PASS encrypted save without network')
       const profile = { ...form, apiKey: '', keepKey: true }
       const probe = (type, data) => window.byocursor.probe(type, data)
-      assert.deepEqual(await run(probe, 'list', profile), { models: ['mock'] })
+      assert.deepEqual(await run(probe, 'list', profile), { models: ids })
       assert.ok((await run(probe, 'probe', profile)).message)
       assert.deepEqual(calls, [
         ['/v1/models', true],
@@ -131,7 +138,7 @@ app.once('browser-window-created', (_, win) => {
       })
       assert.equal(calls.length, 2, 'editing and saving should not contact the server')
       const data = { ...messages, apiKey: '', keepKey: true }
-      assert.deepEqual(await run(probe, 'list', data), { models: ['mock'] })
+      assert.deepEqual(await run(probe, 'list', data), { models: ids })
       assert.ok((await run(probe, 'probe', data)).message)
       assert.deepEqual(calls.slice(2), [
         ['/api/anthropic/v1/models', true],
@@ -140,6 +147,92 @@ app.once('browser-window-created', (_, win) => {
       console.log(
         'PASS manual protocol selection, URL preview, Messages save and loopback requests',
       )
+      await run(async () => {
+        document.querySelector('button.model').click()
+        await Promise.resolve()
+        document.querySelector('.model-row .test').click()
+        while (!document.querySelector('.model-row .toggle')) {
+          if (document.querySelector('dialog[open] [role=alert]'))
+            throw Error('Failed to load model list')
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        document.querySelector('.model-row .toggle').click()
+      })
+      const picker = await run(async () => {
+        const input = document.querySelector('#model-id')
+        const options = () =>
+          [...document.querySelectorAll('#available-models [role=option]')].map((o) =>
+            o.textContent.trim(),
+          )
+        const type = async (value) => {
+          input.value = value
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          await Promise.resolve()
+        }
+        const press = async (key) => {
+          input.dispatchEvent(
+            new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+          )
+          await Promise.resolve()
+        }
+        const list = document.querySelector('#available-models')
+        const bounds = list.getBoundingClientRect()
+        const all = options()
+        const fits =
+          bounds.top >= input.closest('dialog').getBoundingClientRect().top &&
+          bounds.bottom < input.getBoundingClientRect().top &&
+          list.scrollHeight > list.clientHeight
+        const selected = list.querySelector('[aria-selected=true]').textContent.trim()
+        await type('VISION')
+        const filtered = options()
+        await press('ArrowDown')
+        await press('ArrowDown')
+        await press('Enter')
+        const keyboard = input.value
+        document.querySelector('.model-row .toggle').click()
+        await Promise.resolve()
+        const reopened = document.querySelector('#available-models')
+        reopened.scrollTop = reopened.scrollHeight
+        const last = reopened.lastElementChild
+        const atEnd =
+          reopened.scrollTop > 0 &&
+          last.getBoundingClientRect().bottom <= reopened.getBoundingClientRect().bottom
+        last.click()
+        await Promise.resolve()
+        const mouse = input.value
+        await type('custom-id')
+        const empty =
+          options().length === 0 && !!document.querySelector('#available-models [role=status]')
+        await press('Escape')
+        const dismissed =
+          !document.querySelector('#available-models') && input.closest('dialog').open
+        return {
+          all,
+          fits,
+          selected,
+          filtered,
+          keyboard,
+          atEnd,
+          mouse,
+          empty,
+          dismissed,
+          manual: input.value,
+        }
+      })
+      assert.deepEqual(picker, {
+        all: ids,
+        fits: true,
+        selected: 'mock-vision',
+        filtered: ['mock-vision', 'mock-vision-fast'],
+        keyboard: 'mock-vision-fast',
+        atEnd: true,
+        mouse: ids.at(-1),
+        empty: true,
+        dismissed: true,
+        manual: 'custom-id',
+      })
+      assert.deepEqual(calls.slice(4), [['/api/anthropic/v1/models', true]])
+      console.log('PASS full model list, scrolling, filtering, keyboard, click and manual ID')
       finish(0)
     } catch (error) {
       console.error('FAIL desktop check:', error.message)

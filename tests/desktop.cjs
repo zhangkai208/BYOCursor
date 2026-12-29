@@ -233,6 +233,86 @@ app.once('browser-window-created', (_, win) => {
       })
       assert.deepEqual(calls.slice(4), [['/api/anthropic/v1/models', true]])
       console.log('PASS full model list, scrolling, filtering, keyboard, click and manual ID')
+      // Exercise video, canvas and paste using synthetic content, not the system clipboard or windows.
+      require('electron').desktopCapturer.getSources = async () => [
+        { id: 'window:123:0', name: 'Test' },
+      ]
+      const frames = await run(async () => {
+        const waitFor = async (selector) => {
+          for (let i = 0; i < 250; i++) {
+            const element = document.querySelector(selector)
+            if (element) return element
+            await new Promise((resolve) => setTimeout(resolve, 20))
+          }
+          throw Error('Missing ' + selector)
+        }
+        document.querySelector('#model-title').closest('dialog').close()
+        const canvas = document.createElement('canvas')
+        canvas.width = 640
+        canvas.height = 480
+        const ctx = canvas.getContext('2d')
+        const draw = (color) => {
+          ctx.fillStyle = color
+          ctx.fillRect(0, 0, 640, 480)
+          ctx.fillStyle = 'white'
+          ctx.fillRect(210, 120, 12, 15)
+        }
+        const tracks = []
+        navigator.mediaDevices.getDisplayMedia = async () => {
+          draw('black')
+          const stream = canvas.captureStream(30)
+          tracks.push(stream.getVideoTracks()[0])
+          if (tracks.length === 2) setTimeout(() => draw('seagreen'), 140)
+          return stream
+        }
+        document.querySelector('button.capture').click()
+        const pick = async () => (await waitFor('.vision .windows button')).click()
+        const refresh = () => document.querySelector('.vision .toolbar button').click()
+        await pick()
+        const alert = await waitFor('.vision [role=alert]')
+        const blocked =
+          alert.textContent.includes('黑屏') && !document.querySelector('.vision .actions')
+        refresh()
+        await pick()
+        const shot = await waitFor('.vision .shot img')
+        await shot.decode()
+        const recovered = shot.naturalWidth === 640 && shot.naturalHeight === 480
+        refresh()
+        await waitFor('.vision .windows button')
+        const paste = async (color) => {
+          draw(color)
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve))
+          const data = new DataTransfer()
+          data.items.add(new File([blob], 'image.png', { type: 'image/png' }))
+          window.dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: data, cancelable: true }),
+          )
+        }
+        await paste('black')
+        const refused = (await waitFor('.vision [role=alert]')).textContent.includes('全黑')
+        await paste('teal')
+        const pasted = (await waitFor('.vision .shot img')).src.startsWith(
+          'data:image/jpeg;base64,',
+        )
+        return {
+          blocked,
+          recovered,
+          refused,
+          pasted,
+          tracks: tracks.map((track) => track.readyState),
+        }
+      })
+      assert.deepEqual(frames, {
+        blocked: true,
+        recovered: true,
+        refused: true,
+        pasted: true,
+        tracks: ['ended', 'ended'],
+      })
+      assert.equal(calls.length, 5, 'previews must stay local')
+      console.log(
+        'PASS black window blocked, delayed frame recovered, tracks stopped and synthetic image paste',
+      )
       finish(0)
     } catch (error) {
       console.error('FAIL desktop check:', error.message)

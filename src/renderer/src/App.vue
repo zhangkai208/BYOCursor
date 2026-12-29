@@ -11,6 +11,7 @@ import {
   PanelLeft,
   Plus,
   Settings2,
+  ScanLine,
   ShieldCheck,
   SquarePen,
   TableProperties,
@@ -18,28 +19,30 @@ import {
 import CursorArt from './CursorArt.vue'
 
 import ModelSettings from './ModelSettings.vue'
+import VisionDialog from './VisionDialog.vue'
 import type { ModelProfile } from '../../shared/types'
 
 const examples = [
   {
     title: '计算器运算',
     icon: Calculator,
-    text: '打开 Windows 计算器，计算 128 × 36，核对并告诉我结果。',
+    text: '请读取截图中的计算器结果，核对 128 × 36 是否正确。',
   },
   {
     title: '记事本草稿',
     icon: FilePenLine,
-    text: '打开新的记事本，按「今日完成、问题、明日计划」整理一份工作日报模板，不要保存文件。',
+    text: '请根据记事本截图，按「今日完成、问题、明日计划」整理一份工作日报草稿。',
   },
   {
-    title: '订单录入',
+    title: '订单提取',
     icon: TableProperties,
-    text: '将订单截图中的订单编号、客户名称、商品和数量填写到登记表。缺失的字段留空，核对后停下，不要提交。',
+    text: '请提取订单截图中的订单编号、客户名称、商品和数量，缺失的字段留空。',
   },
 ]
 const collapsed = ref(false)
 const input = ref<HTMLTextAreaElement>()
 const settings = ref<InstanceType<typeof ModelSettings>>()
+const vision = ref<InstanceType<typeof VisionDialog>>()
 const profile = ref<ModelProfile | null>(null)
 const loadError = ref(false)
 onMounted(async () => {
@@ -98,19 +101,19 @@ function onSaved(next: ModelProfile) {
       <div class="center">
         <div class="workspace">
           <CursorArt />
-          <h1>今天想让电脑做什么？</h1>
+          <h1>想了解哪个窗口？</h1>
           <div class="composer">
             <textarea
               ref="input"
               v-model="text"
               aria-label="任务描述"
               maxlength="3000"
-              placeholder="描述你的任务，或从下方示例开始…"
+              placeholder="输入问题，然后选择窗口截图。也可以从下面的示例开始…"
               @input="saved = false"
               @keydown.ctrl.enter.prevent="saveDraft"
             />
             <div class="flex items-center justify-between gap-3">
-              <button class="model" @click="settings?.open()">
+              <button class="model mr-auto min-w-0" @click="settings?.open()">
                 <span class="dot" :class="{ configured: profile }"></span
                 ><span class="truncate">{{
                   profile?.model ?? (loadError ? '读取设置失败' : '配置模型')
@@ -118,7 +121,7 @@ function onSaved(next: ModelProfile) {
                 ><ChevronDown :size="14" />
               </button>
               <button
-                class="primary"
+                class="model draft-action"
                 title="保存到本次会话 (Ctrl + Enter)"
                 :disabled="!text.trim() || saved"
                 @click="saveDraft"
@@ -126,6 +129,9 @@ function onSaved(next: ModelProfile) {
                 <component :is="saved ? Check : Bookmark" :size="15" />{{
                   saved ? '已保存' : '保存草稿'
                 }}
+              </button>
+              <button class="primary capture" @click="vision?.open(text)">
+                <ScanLine :size="16" />选择窗口
               </button>
             </div>
           </div>
@@ -137,12 +143,9 @@ function onSaved(next: ModelProfile) {
           </div>
         </div>
       </div>
-      <footer><ShieldCheck :size="15" />草稿只在本次会话保留，不会截图或操作电脑</footer>
+      <footer><ShieldCheck :size="15" />截图先在本地预览，确认后才会发送 · 不会操作电脑</footer>
     </main>
-    <ModelSettings
-      ref="settings"
-      :current="profile"
-      @saved="onSaved"
-    />
+    <VisionDialog ref="vision" :profile="profile" @settings="settings?.open()" />
+    <ModelSettings ref="settings" :current="profile" @saved="onSaved" />
   </div>
 </template>

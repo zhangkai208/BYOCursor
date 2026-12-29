@@ -295,3 +295,17 @@ dialog::backdrop {
 .dot.configured {
   background: var(--accent);
 }
+.draft-action,
+.capture {
+  flex-shrink: 0;
+}
+.draft-action:disabled {
+  color: #81869a;
+  background: white;
+}
+.model:disabled {
+  cursor: default;
+}
+.center {
+  grid-template-columns: minmax(0, 1fr);
+}

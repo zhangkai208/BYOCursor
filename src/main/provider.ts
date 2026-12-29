@@ -1,6 +1,12 @@
-import { endpoints, sameTarget, wireOptions, type WireOptions } from '../shared/protocol.ts'
+import {
+  endpoints,
+  normalizeBase,
+  sameTarget,
+  wireOptions,
+  type WireOptions,
+} from '../shared/protocol.ts'
 import type { ProfileInput } from '../shared/types'
-import { normalizeBase, type StoredProfile } from './profile.ts'
+import type { StoredProfile } from './profile.ts'
 
 export type RequestKind = 'list' | 'probe' | 'vision'
 export type ImageQuestion = { prompt: string; image: string }
@@ -133,7 +139,7 @@ async function request(
       throw new ServiceError('服务要求重定向，已阻止。请填写最终 API 地址。')
     const hint =
       status === 401 || status === 403
-        ? '请检查 API Key 和模型权限。'
+        ? '请检查 API Key、模型权限及高级设置中的认证方式。'
         : status === 429
           ? '请求受限，请检查额度或稍后重试。'
           : listing

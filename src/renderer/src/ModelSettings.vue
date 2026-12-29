@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { LockKeyhole, X } from '@lucide/vue'
-import { endpoints, sameTarget, type Protocol, type Auth } from '../../shared/protocol'
+import {
+  endpoints,
+  normalizeBase,
+  sameTarget,
+  wireOptions,
+  type Protocol,
+  type Auth,
+} from '../../shared/protocol'
 import type { ModelProfile } from '../../shared/types'
 
 const emit = defineEmits<{ saved: [profile: ModelProfile] }>()
@@ -13,7 +20,9 @@ const auth = ref<Auth>('bearer')
 function setProtocol(next: Protocol) {
   if (next === protocol.value) return
   protocol.value = next
-  auth.value = next === 'messages' ? 'x-api-key' : 'bearer'
+  auth.value = wireOptions(
+    props.current?.protocol === next ? props.current : { protocol: next },
+  ).auth
 }
 const base = ref('')
 const model = ref('')
@@ -62,30 +71,25 @@ async function probe(kind: 'list' | 'probe') {
 function cancel() {
   void window.byocursor.cancelRequest()
 }
+const normalized = computed(() => {
+  try {
+    return normalizeBase(base.value)
+  } catch {
+    return ''
+  }
+})
 const same = computed(
   () =>
     !!props.current &&
     sameTarget(
-      {
-        baseUrl: base.value.trim().replace(/\/+$/, ''),
-        protocol: protocol.value,
-        auth: auth.value,
-      },
+      { baseUrl: normalized.value, protocol: protocol.value, auth: auth.value },
       props.current,
     ),
 )
 const target = computed(() => {
-  if (!base.value.trim()) return ''
+  if (!normalized.value) return ''
   try {
-    const url = new URL(base.value.trim())
-    if (
-      url.username ||
-      url.password ||
-      /[?#]/.test(url.href) ||
-      !['http:', 'https:'].includes(url.protocol)
-    )
-      return ''
-    return endpoints(url.href, { protocol: protocol.value }).generate
+    return endpoints(normalized.value, { protocol: protocol.value }).generate
   } catch {
     return ''
   }
@@ -95,8 +99,9 @@ function open() {
   models.value = []
   status.value = ''
   base.value = props.current?.baseUrl ?? ''
-  protocol.value = props.current?.protocol ?? 'chat'
-  auth.value = props.current?.auth ?? (protocol.value === 'messages' ? 'x-api-key' : 'bearer')
+  const options = wireOptions(props.current ?? {})
+  protocol.value = options.protocol
+  auth.value = options.auth
   model.value = props.current?.model ?? ''
   apiKey.value = error.value = ''
   remove.value = false
@@ -179,7 +184,13 @@ async function save() {
         <p v-if="target" class="endpoint">
           请求地址：<bdi>{{ target }}</bdi>
         </p>
-        <p v-else-if="base.trim()" class="notice">请检查地址格式与所选协议。</p>
+        <p v-else-if="base.trim()" class="notice">
+          {{
+            normalized
+              ? '请求路径与所选协议不匹配。'
+              : '请使用 HTTPS 或本机 HTTP 地址，不含账号、查询参数或片段。'
+          }}
+        </p>
         <p v-else>远程服务仅支持 HTTPS，本机可用 HTTP。</p>
         <label
           >API Key（可选）<input

@@ -1,4 +1,10 @@
-import { endpoints, sameTarget, wireOptions, type WireOptions } from '../shared/protocol.ts'
+import {
+  endpoints,
+  normalizeBase,
+  sameTarget,
+  wireOptions,
+  type WireOptions,
+} from '../shared/protocol.ts'
 import type { ModelProfile, ProfileInput } from '../shared/types'
 
 export interface StoredProfile extends WireOptions {
@@ -10,14 +16,6 @@ export interface StoredProfile extends WireOptions {
 export function publicProfile(profile: StoredProfile): ModelProfile {
   const { baseUrl, model, encryptedKey } = profile
   return { baseUrl, model, hasKey: Boolean(encryptedKey), ...wireOptions(profile) }
-}
-
-export function normalizeBase(input: string): string {
-  const url = new URL(input.trim())
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw Error('protocol')
-  if (url.username || url.password || /[?#]/.test(url.href)) throw Error('credentials')
-  return url.href.replace(/\/+$/, '')
 }
 
 export async function prepareProfile(

@@ -12,6 +12,14 @@ export function wireOptions({ protocol = 'chat', auth }: WireOptions) {
   return { protocol, auth: auth ?? (protocol === 'messages' ? 'x-api-key' : 'bearer') }
 }
 
+export function normalizeBase(input: string): string {
+  const url = new URL(input.trim())
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw Error('protocol')
+  if (url.username || url.password || /[?#]/.test(url.href)) throw Error('credentials')
+  return url.href.replace(/\/+$/, '')
+}
+
 export function endpoints(baseUrl: string, options: WireOptions) {
   const { protocol } = wireOptions(options)
   const url = new URL(baseUrl.trim())

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeBase, prepareProfile, publicProfile } from '../src/main/profile.ts'
+import { normalizeBase } from '../src/shared/protocol.ts'
+import { prepareProfile, publicProfile } from '../src/main/profile.ts'
 
 const baseUrl = 'https://example.org/v1'
 const old = { baseUrl, model: 'a', encryptedKey: 'opaque' }

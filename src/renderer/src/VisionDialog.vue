@@ -14,7 +14,7 @@ import {
 } from '@lucide/vue'
 import type { WindowChoice, ModelProfile } from '../../shared/types'
 import { endpoints } from '../../shared/protocol'
-import { captureWindow } from './frame'
+import { BlackFrameError, captureWindow } from './frame'
 
 const props = defineProps<{ profile: ModelProfile | null }>()
 const emit = defineEmits<{ settings: [] }>()
@@ -75,10 +75,13 @@ async function choose(item: WindowChoice) {
     title.value = item.title
     frame.value = jpeg
     choices.value = []
-  } catch {
+  } catch (err) {
     if (id === version) {
       choices.value = []
-      error.value = '未取得画面。请恢复目标窗口，确认标题未变化，再刷新列表重试。'
+      error.value =
+        err instanceof BlackFrameError
+          ? '连续截到黑屏，未发送。请将目标窗口从最小化状态恢复，确保内容可见，再刷新重试。'
+          : '未取得画面。请恢复目标窗口，确认标题未变化，再刷新列表重试。'
     }
   } finally {
     if (id === version) pending.value = null

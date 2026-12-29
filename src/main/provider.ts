@@ -8,7 +8,7 @@ import {
 import type { ProfileInput } from '../shared/types'
 import type { StoredProfile } from './profile.ts'
 
-export type RequestKind = 'list' | 'probe' | 'vision'
+export type RequestKind = 'list' | 'probe' | 'vision' | 'note'
 export type ImageQuestion = { prompt: string; image: string }
 export type Connection = WireOptions & { baseUrl: string; model: string; key: string }
 
@@ -91,6 +91,7 @@ async function request(
   kind: RequestKind,
   signal: AbortSignal,
   image?: ImageQuestion,
+  instruction?: string,
 ) {
   const listing = kind === 'list'
   const { protocol, auth } = wireOptions(config)
@@ -117,7 +118,7 @@ async function request(
             }
           : { type: 'image_url', image_url: { url: image.image } },
       ]
-    : '请只回复 OK。'
+    : (instruction ?? '请只回复 OK。')
   const response = await fetch(listing ? urls.models : urls.generate, {
     method: listing ? 'GET' : 'POST',
     redirect: 'manual',
@@ -128,7 +129,7 @@ async function request(
       : JSON.stringify({
           model: config.model,
           stream: false,
-          ...(messages ? { max_tokens: image ? 2048 : 128 } : {}),
+          ...(messages ? { max_tokens: kind === 'probe' ? 128 : 2048 } : {}),
           messages: [{ role: 'user', content }],
         }),
   })
@@ -177,6 +178,12 @@ export async function chat(
   image?: ImageQuestion,
 ): Promise<string> {
   const result = await request(config, image ? 'vision' : 'probe', signal, image)
+  const answer = answerText(config, result)
+  if (!image) return '文本连接成功，不代表模型支持图片。'
+  return answer.slice(0, 16000)
+}
+
+function answerText(config: Connection, result: any): string {
   const answer =
     config.protocol === 'messages'
       ? Array.isArray(result?.content)
@@ -198,7 +205,35 @@ export async function chat(
       : result?.choices?.[0]?.message?.content
   if (typeof answer !== 'string' || !answer.trim())
     throw new ServiceError('没有收到文本回答，请检查接口协议与模型名称。')
-  if (!image) return '文本连接成功，不代表模型支持图片。'
-  const text = config.key ? answer.replaceAll(config.key, '[已隐藏]') : answer
-  return text.trim().slice(0, 16000)
+  return (config.key ? answer.replaceAll(config.key, '[已隐藏]') : answer).trim()
+}
+
+export async function planNote(config: Connection, task: string, signal: AbortSignal) {
+  const instruction = [
+    '你只能为 Windows 记事本的新空白标签页撰写纯文本。根据用户要求完成正文，不要声称已经操作电脑。',
+    '只输出单个 JSON 对象，不加 Markdown。能完成时返回 {"action":"write_note","text":"正文"}。',
+    '若任务需要读取已有资料、运行命令、保存文件、操作其他软件或发送消息，返回 {"action":"unsupported"}。',
+    '用户任务：' + JSON.stringify(task),
+  ].join('\n')
+  const result = await request(config, 'note', signal, undefined, instruction)
+  const raw = answerText(config, result)
+  let action
+  try {
+    action = JSON.parse(raw)
+  } catch {
+    throw new ServiceError('模型没有返回有效的记事本指令，未操作电脑。请换用支持 JSON 输出的模型。')
+  }
+  if (action?.action === 'unsupported')
+    throw new ServiceError('当前只能新建记事本文稿，不支持此任务。')
+  if (
+    action?.action !== 'write_note' ||
+    Object.keys(action).length !== 2 ||
+    typeof action.text !== 'string' ||
+    !action.text.trim() ||
+    action.text.length > 8000 ||
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(action.text) ||
+    /[\uD800-\uDFFF]/u.test(action.text)
+  )
+    throw new ServiceError('模型指令不符合要求或正文超过 8000 字符，未操作电脑。')
+  return action.text as string
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { chat, connection, listModels, messageFor } from '../src/main/provider.ts'
+import { chat, connection, listModels, messageFor, planNote } from '../src/main/provider.ts'
 
 async function service(t, respond) {
   const server = createServer(async (req, res) => {
@@ -191,4 +191,43 @@ test('协议变更时不解密原密钥，旧截图预览不能使用新协议�
   assert.ok(
     !validQuestion({ ...input, prompt: 'hi', image: 'data:image/jpeg;base64,/9j/2Q==' }, saved),
   )
+})
+
+for (const protocol of ['messages', 'chat']) {
+  test(`${protocol}：只发送任务文字，正文保留换行和特殊字符，不发送图片`, async (t) => {
+    const text = '第一段 📝\n{ENTER} %PATH% $(echo hello)'
+    const content = JSON.stringify({ action: 'write_note', text })
+    const config = await service(t, (req, res, body) => {
+      assert.equal(typeof body.messages[0].content, 'string')
+      assert.ok(body.messages[0].content.includes('给我写篇短文'))
+      assert.equal(req.url, protocol === 'messages' ? '/v1/messages' : '/v1/chat/completions')
+      res.end(
+        JSON.stringify(
+          protocol === 'messages'
+            ? { content: [{ type: 'text', text: content }] }
+            : { choices: [{ message: { content } }] },
+        ),
+      )
+    })
+    assert.equal(await planNote({ ...config, protocol }, '给我写篇短文', signal()), text)
+  })
+}
+
+test('拒绝非 JSON、未知操作、附带路径、控制字符和过长正文', async (t) => {
+  const responses = [
+    '普通回答',
+    'null',
+    { action: 'unsupported' },
+    { action: 'exec', text: 'x' },
+    { action: 'write_note', text: 'a', path: 'x' },
+    ...['', 'a\0b', '\ud800', 'x'.repeat(8001)].map((text) => ({ action: 'write_note', text })),
+  ]
+  let content
+  const config = await service(t, (_, res) =>
+    res.end(JSON.stringify({ choices: [{ message: { content } }] })),
+  )
+  for (const response of responses) {
+    content = typeof response === 'string' ? response : JSON.stringify(response)
+    await assert.rejects(planNote(config, '任务', signal()), /未操作电脑|不支持此任务/)
+  }
 })

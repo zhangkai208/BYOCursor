@@ -14,7 +14,15 @@ export interface WindowChoice {
   ticket: string
   title: string
 }
+export interface VisionInput {
+  baseUrl: string
+  model: string
+  prompt: string
+  image: string
+}
+export type VisionResult = { error: string } | { answer: string }
 export interface DesktopBridge {
+  askImage(input: VisionInput): Promise<VisionResult>
   listWindows(): Promise<WindowChoice[]>
   armWindow(ticket: string): Promise<boolean>
   probe(kind: 'list' | 'probe', input: ProfileInput): Promise<ProbeResult>

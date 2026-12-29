@@ -73,3 +73,37 @@ test('拒绝伪成功响应，支持主动取消', async (t) => {
   await assert.rejects(listModels(config, signal()), /手动/)
   await assert.rejects(chat(config, AbortSignal.abort()), { name: 'AbortError' })
 })
+import { validQuestion } from '../src/main/vision.ts'
+
+test('只有预览目标一致、非空问题和大小受限的 JPEG 才可以进入发送确认', () => {
+  const saved = { baseUrl: 'https://example.org/v1', model: 'm' }
+  const input = { ...saved, prompt: '识别订单号', image: 'data:image/jpeg;base64,/9j/2Q==' }
+  assert.ok(validQuestion(input, saved))
+  for (const change of [
+    { prompt: ' ' },
+    { baseUrl: 'https://other.org' },
+    { model: 'other' },
+    { image: 'https://example.org/x' },
+    { image: input.image + 'A'.repeat(4194304) },
+  ])
+    assert.ok(!validQuestion({ ...input, ...change }, saved))
+})
+test('视觉请求只带一张合成图和问题，不附加窗口标题或历史，回答不执行', async (t) => {
+  const image = 'data:image/jpeg;base64,/9j/2Q=='
+  let sent
+  const config = await service(t, (_, res, body) => {
+    sent = body
+    res.end(JSON.stringify({ choices: [{ message: { content: '<button>fake-key</button>' } }] }))
+  })
+  const answer = await chat(config, signal(), { image, prompt: '这里是什么？' })
+  assert.equal(answer, '<button>[已隐藏]</button>')
+  assert.deepEqual(sent.messages, [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '这里是什么？' },
+        { type: 'image_url', image_url: { url: image } },
+      ],
+    },
+  ])
+})

@@ -1,10 +1,24 @@
+import { validQuestion } from './vision'
 import { bindCapture } from './capture'
 import { connection, listModels, chat, messageFor } from './provider'
-import { app, ipcMain, safeStorage, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import {
+  app,
+  dialog,
+  ipcMain,
+  safeStorage,
+  type BrowserWindow,
+  type IpcMainInvokeEvent,
+} from 'electron'
 import { join } from 'node:path'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { prepareProfile, publicProfile, type StoredProfile } from './profile'
-import type { ProfileInput, SaveResult, ProbeResult } from '../shared/types'
+import type {
+  ProfileInput,
+  SaveResult,
+  ProbeResult,
+  VisionInput,
+  VisionResult,
+} from '../shared/types'
 
 export function bindSettings(win: BrowserWindow) {
   const path = join(app.getPath('userData'), 'model.json')
@@ -63,6 +77,33 @@ export function bindSettings(win: BrowserWindow) {
       })
     },
   )
+  ipcMain.handle('model:vision', async (event, input: VisionInput): Promise<VisionResult> => {
+    authorize(event)
+    return run(90000, async (signal) => {
+      const saved = await read()
+      if (!saved || !validQuestion(input, saved))
+        return { error: '配置已变化或图片无效，请重新检查设置和截图。' }
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'question',
+        title: 'BYOCursor · 确认发送',
+        message: '将当前截图和问题发给此模型？',
+        detail: `服务：${saved.baseUrl}\n模型：${saved.model}\n\n仅发送预览中的一张图片和问题。服务可能保存内容并计费，请确认不含隐私信息。`,
+        buttons: ['取消', '确认发送'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      if (response !== 1) return { error: '已取消，未发送截图。' }
+      signal.throwIfAborted()
+      const config = await connection(
+        { baseUrl: saved.baseUrl, model: saved.model, apiKey: '', keepKey: true },
+        saved,
+        decrypt,
+      )
+      const answer = await chat(config, signal, { prompt: input.prompt, image: input.image })
+      return { answer }
+    })
+  })
   let saving = false
   ipcMain.handle('profile:save', async (event, input: ProfileInput): Promise<SaveResult> => {
     authorize(event)

@@ -1,3 +1,4 @@
+import { bindCapture } from './capture'
 import { connection, listModels, chat, messageFor } from './provider'
 import { app, ipcMain, safeStorage, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
@@ -12,6 +13,7 @@ export function bindSettings(win: BrowserWindow) {
       throw Error('Unauthorized frame')
     }
   }
+  bindCapture(win, authorize)
   async function read(): Promise<StoredProfile | null> {
     try {
       return JSON.parse(await readFile(path, 'utf8'))

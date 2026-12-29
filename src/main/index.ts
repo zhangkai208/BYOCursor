@@ -1,5 +1,5 @@
 import { bindSettings } from './settings'
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
 
 function createWindow() {
@@ -32,10 +32,6 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, reply) =>
-    reply(false),
-  )
-  session.defaultSession.setPermissionCheckHandler(() => false)
   createWindow()
 })
 app.on('window-all-closed', () => app.quit())

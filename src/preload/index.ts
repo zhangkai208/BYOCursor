@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopBridge } from '../shared/types'
 
 const api: DesktopBridge = {
+  listWindows: () => ipcRenderer.invoke('window:list'),
+  armWindow: (ticket) => ipcRenderer.invoke('window:arm', ticket),
   probe: (kind, input) => ipcRenderer.invoke('model:probe', kind, input),
   cancelRequest: () => ipcRenderer.invoke('model:cancel'),
   loadProfile: () => ipcRenderer.invoke('profile:load'),

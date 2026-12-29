@@ -10,7 +10,13 @@ export interface ProfileInput {
   keepKey: boolean
 }
 export type SaveResult = { profile: ModelProfile } | { error: string }
+export interface WindowChoice {
+  ticket: string
+  title: string
+}
 export interface DesktopBridge {
+  listWindows(): Promise<WindowChoice[]>
+  armWindow(ticket: string): Promise<boolean>
   probe(kind: 'list' | 'probe', input: ProfileInput): Promise<ProbeResult>
   cancelRequest(): Promise<void>
   loadProfile(): Promise<ModelProfile | null>

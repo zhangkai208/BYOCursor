@@ -8,7 +8,7 @@ import {
 import type { ProfileInput } from '../shared/types'
 import type { StoredProfile } from './profile.ts'
 
-export type RequestKind = 'list' | 'probe' | 'vision'
+export type RequestKind = 'list' | 'probe' | 'vision' | 'intent'
 export type ImageQuestion = { prompt: string; image: string }
 export type Connection = WireOptions & { baseUrl: string; model: string; key: string }
 
@@ -90,7 +90,7 @@ async function request(
   config: Connection,
   kind: RequestKind,
   signal: AbortSignal,
-  image?: ImageQuestion,
+  input?: ImageQuestion | string,
 ) {
   const listing = kind === 'list'
   const { protocol, auth } = wireOptions(config)
@@ -103,6 +103,7 @@ async function request(
     else headers.Authorization = `Bearer ${config.key}`
   }
   if (!listing) headers['Content-Type'] = 'application/json'
+  const image = typeof input === 'object' ? input : undefined
   const content = image
     ? [
         { type: 'text', text: image.prompt },
@@ -117,7 +118,9 @@ async function request(
             }
           : { type: 'image_url', image_url: { url: image.image } },
       ]
-    : '请只回复 OK。'
+    : typeof input === 'string'
+      ? input
+      : '请只回复 OK。'
   const response = await fetch(listing ? urls.models : urls.generate, {
     method: listing ? 'GET' : 'POST',
     redirect: 'manual',
@@ -128,7 +131,7 @@ async function request(
       : JSON.stringify({
           model: config.model,
           stream: false,
-          ...(messages ? { max_tokens: image ? 2048 : 128 } : {}),
+          ...(messages ? { max_tokens: image ? 2048 : kind === 'intent' ? 512 : 128 } : {}),
           messages: [{ role: 'user', content }],
         }),
   })
@@ -174,9 +177,14 @@ export async function listModels(config: Connection, signal: AbortSignal): Promi
 export async function chat(
   config: Connection,
   signal: AbortSignal,
-  image?: ImageQuestion,
+  input?: ImageQuestion | string,
 ): Promise<string> {
-  const result = await request(config, image ? 'vision' : 'probe', signal, image)
+  const result = await request(
+    config,
+    typeof input === 'string' ? 'intent' : input ? 'vision' : 'probe',
+    signal,
+    input,
+  )
   const answer =
     config.protocol === 'messages'
       ? Array.isArray(result?.content)
@@ -198,7 +206,7 @@ export async function chat(
       : result?.choices?.[0]?.message?.content
   if (typeof answer !== 'string' || !answer.trim())
     throw new ServiceError('没有收到文本回答，请检查接口协议与模型名称。')
-  if (!image) return '文本连接成功，不代表模型支持图片。'
+  if (input === undefined) return '文本连接成功，不代表模型支持图片。'
   const text = config.key ? answer.replaceAll(config.key, '[已隐藏]') : answer
   return text.trim().slice(0, 16000)
 }

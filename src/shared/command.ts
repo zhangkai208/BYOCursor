@@ -1,0 +1,188 @@
+// No file paths, command lines or arbitrary URLs in the model's action vocabulary.
+export const destinations = {
+  github: {
+    name: 'GitHub',
+    home: 'https://github.com/',
+    search: 'https://github.com/search?type=repositories',
+    param: 'q',
+  },
+  bilibili: {
+    name: '哔哩哔哩',
+    home: 'https://www.bilibili.com/',
+    search: 'https://search.bilibili.com/all',
+    param: 'keyword',
+  },
+  bing: {
+    name: '必应',
+    home: 'https://www.bing.com/',
+    search: 'https://www.bing.com/search',
+    param: 'q',
+  },
+  baidu: {
+    name: '百度',
+    home: 'https://www.baidu.com/',
+    search: 'https://www.baidu.com/s',
+    param: 'wd',
+  },
+  google: {
+    name: 'Google',
+    home: 'https://www.google.com/',
+    search: 'https://www.google.com/search',
+    param: 'q',
+  },
+}
+export const applications = {
+  chrome: 'Chrome',
+  edge: 'Edge',
+  wechat: '微信',
+  downloads: '下载文件夹',
+}
+type Site = keyof typeof destinations
+export type Browser = 'default' | 'chrome' | 'edge'
+export type Command =
+  | { action: 'open'; app: keyof typeof applications }
+  | { action: 'web'; browser: Browser; site: Site; query: string }
+  | { action: 'url'; browser: Browser; url: string }
+  | { action: 'observe' | 'control' | 'unknown' }
+export type CommandResult =
+  | { message: string }
+  | { error: string }
+  | { window: 'observe' | 'control' }
+
+function siteFor(value: string): Site | undefined {
+  switch (value.toLowerCase().replace(/\s/g, '')) {
+    case 'github':
+      return 'github'
+    case 'b站':
+    case '哔哩哔哩':
+    case 'bilibili':
+      return 'bilibili'
+    case '百度':
+    case 'baidu':
+      return 'baidu'
+    case '必应':
+    case 'bing':
+      return 'bing'
+    case 'google':
+    case '谷歌':
+      return 'google'
+  }
+}
+function browserFor(name: string): Browser {
+  if (/^(?:chrome|谷歌浏览器)$/i.test(name)) return 'chrome'
+  if (/^(?:edge|微软浏览器)$/i.test(name)) return 'edge'
+  return 'default'
+}
+function safeString(text: unknown, max: number): text is string {
+  return (
+    typeof text === 'string' &&
+    text.length <= max &&
+    !/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u.test(text)
+  )
+}
+export function address(command: Extract<Command, { action: 'web' | 'url' }>) {
+  if (command.action === 'url') return command.url
+  const { home, search, param } = destinations[command.site]
+  if (!command.query) return home
+  const url = new URL(search)
+  url.searchParams.set(param, command.query)
+  return url.href
+}
+// Only explicitly typed HTTPS URLs. An AI response cannot enter this branch.
+function directUrl(text: string): string | undefined {
+  if (!/^https:\/\//i.test(text) || !safeString(text, 1800) || /[\s\\"<>]/.test(text)) return
+  try {
+    const url = new URL(text)
+    if (url.username || url.password || url.protocol !== 'https:' || !url.hostname.includes('.'))
+      return
+    return url.href
+  } catch {
+    return
+  }
+}
+
+// Match the whole request. Unclear phrasing is for the text model, not a fuzzy local action.
+export function localCommand(input: string): Command | undefined {
+  const text = input
+    .trim()
+    .replace(/^(?:请\s*)?(?:帮我|麻烦你|给我)?\s*/, '')
+    .replace(/[。！]$/, '')
+    .trim()
+  if (!text || text.length > 3000) return { action: 'unknown' }
+  const app = text.match(
+    /^(?:打开|开启|启动|运行)(?:一下)?\s*(微信|wechat|weixin|chrome|谷歌浏览器|edge|微软浏览器|下载(?:文件夹|目录))$/i,
+  )
+  if (app) {
+    const browser = browserFor(app[1])
+    return {
+      action: 'open',
+      app: browser !== 'default' ? browser : app[1].startsWith('下载') ? 'downloads' : 'wechat',
+    }
+  }
+  const prefix = text.match(
+    /^(?:使用|用|通过|打开)?\s*(谷歌浏览器|chrome|edge|微软浏览器|默认浏览器|浏览器)\s*(?:浏览器)?[，,\s]*/i,
+  )
+  const browser = browserFor(prefix?.[1] ?? '')
+  const rest = text.slice(prefix?.[0].length ?? 0)
+  const opened = rest.match(/^(?:打开|访问|进入|前往)(?:一下)?\s*(.+)$/i)?.[1]
+  if (opened || /^https:\/\//i.test(rest)) {
+    const value = opened ?? rest
+    const site = siteFor(value)
+    if (site) return { action: 'web', site, browser, query: '' }
+    const url = directUrl(value)
+    if (url) return { action: 'url', browser, url }
+    if (/^[a-z][\w+.-]*:|^\\/i.test(value)) return { action: 'unknown' }
+  }
+  const search = rest.match(
+    /^(?:(?:打开|在|去|上|进入)?\s*(github|b\s*站|哔哩哔哩|bilibili|百度|必应|bing|baidu|google|谷歌)(?:\s*上)?[，,\s]*)?(?:搜索|搜|查找)(?:一下|一搜)?[：:\s]*(.*)$/i,
+  )
+  if (search) {
+    const site = search[1] ? siteFor(search[1]) : 'bing'
+    let query = search[2].trim()
+    if (site === 'github') query = query.replace(/(?:相关的?|的)?开源项目$/, '').trim() || query
+    if (!site || !safeString(query, 300) || !query) return { action: 'unknown' }
+    if (/然后|接着|并且|再帮我|并打开|并下载|，/.test(query)) return
+    return { action: 'web', site, browser, query }
+  }
+  if (/^(?:点击|点开|按下|翻到|操控|在(?:这个|当前)窗口(?:点击|操作))/.test(text))
+    return { action: 'control' }
+  if (/^(?:截图问答|截图|读屏|看看|解释|分析|识别|总结|概括|读出|这(?:个|张|段|里))/.test(text))
+    return { action: 'observe' }
+}
+
+export function instruction(goal: string) {
+  return `判断一条 Windows 指令的意图。只返回一个 JSON，不要解释。以下是允许的结构：
+{"action":"open","app":"chrome|edge|wechat|downloads"} 打开应用或下载目录；
+{"action":"web","browser":"default|chrome|edge","site":"github|bilibili|bing|baidu|google","query":"搜索词"} 打开站点或搜索。每个枚举选一个值。未指定浏览器用 default，未指定搜索引擎用 bing。只打开首页时 query 为空字符串。搜索词要精简，保留关键术语，不得包含用户的隐私信息。
+{"action":"observe"} 只需看窗口并回答；{"action":"control"} 需要在已有窗口中点击按钮、导航查找并核对；{"action":"unknown"} 无法完成、存在歧义、涉及敏感操作或需要执行命令。不要虚构站点、文件、网址或编写代码。用户任务：${JSON.stringify(goal)}`
+}
+export function parseIntent(reply: string): Command | undefined {
+  if (reply.length > 1200) return
+  let item
+  try {
+    item = JSON.parse(reply.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'))
+  } catch {
+    return
+  }
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return
+  const count = Object.keys(item).length
+  const { action, app, site, browser, query } = item
+  if (count === 1 && (action === 'observe' || action === 'control' || action === 'unknown'))
+    return { action }
+  if (
+    count === 2 &&
+    action === 'open' &&
+    typeof app === 'string' &&
+    Object.hasOwn(applications, app)
+  )
+    return { action, app: app as keyof typeof applications }
+  if (
+    count === 4 &&
+    action === 'web' &&
+    typeof site === 'string' &&
+    Object.hasOwn(destinations, site) &&
+    ['default', 'chrome', 'edge'].includes(browser) &&
+    safeString(query, 300)
+  )
+    return { action, site: site as Site, browser, query: query.trim() }
+}

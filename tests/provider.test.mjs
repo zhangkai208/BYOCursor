@@ -192,3 +192,22 @@ test('协议变更时不解密原密钥，旧截图预览不能使用新协议�
     !validQuestion({ ...input, prompt: 'hi', image: 'data:image/jpeg;base64,/9j/2Q==' }, saved),
   )
 })
+
+test('两种协议仅发送文字做意图判断，不附加截图或历史', async (t) => {
+  const answer = '{"action":"observe"}'
+  const requests = []
+  const config = await service(t, (req, res, body) => {
+    requests.push(body)
+    res.end(
+      JSON.stringify(
+        req.url.endsWith('messages')
+          ? { content: [{ type: 'text', text: answer }] }
+          : { choices: [{ message: { content: answer } }] },
+      ),
+    )
+  })
+  for (const protocol of ['messages', 'chat']) {
+    assert.equal(await chat({ ...config, protocol }, signal(), '判断意图'), answer)
+    assert.deepEqual(requests.at(-1).messages, [{ role: 'user', content: '判断意图' }])
+  }
+})

@@ -14,6 +14,7 @@
     "check": "vue-tsc --noEmit",
     "build": "pnpm check && electron-vite build",
     "start": "electron .",
+    "smoke": "pnpm build && electron tests/desktop.cjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {

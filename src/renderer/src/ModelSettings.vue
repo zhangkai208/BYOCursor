@@ -9,6 +9,7 @@ import {
   type Protocol,
   type Auth,
 } from '../../shared/protocol'
+import ModelPicker from './ModelPicker.vue'
 import type { ModelProfile } from '../../shared/types'
 
 const emit = defineEmits<{ saved: [profile: ModelProfile] }>()
@@ -212,15 +213,7 @@ async function save() {
         </p>
         <label for="model-id">模型名称</label>
         <div class="model-row">
-          <input
-            id="model-id"
-            v-model="model"
-            list="available-models"
-            required
-            maxlength="256"
-            placeholder="输入模型 ID 或从列表选择"
-            spellcheck="false"
-          />
+          <ModelPicker v-model="model" :models="models" />
           <button
             v-if="desktop"
             class="test"
@@ -231,9 +224,6 @@ async function save() {
             {{ checking === 'list' ? '获取中…' : '获取模型' }}
           </button>
         </div>
-        <datalist id="available-models">
-          <option v-for="id in models" :key="id" :value="id" />
-        </datalist>
         <details>
           <summary>高级设置</summary>
           <label
@@ -302,11 +292,6 @@ async function save() {
   gap: 8px;
   align-items: stretch;
   margin-top: 6px;
-}
-.model-row input#model-id {
-  min-width: 0;
-  flex: 1;
-  margin: 0;
 }
 details {
   margin-top: 15px;

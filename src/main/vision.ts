@@ -1,3 +1,4 @@
+import { sameTarget } from '../shared/protocol.ts'
 import type { ModelProfile, VisionInput } from '../shared/types'
 import type { StoredProfile } from './profile'
 
@@ -5,7 +6,7 @@ export function validQuestion(value: VisionInput, saved: StoredProfile | ModelPr
   return Boolean(
     saved &&
       value &&
-      saved.baseUrl === value.baseUrl &&
+      sameTarget(saved, value) &&
       saved.model === value.model &&
       typeof value.prompt === 'string' &&
       value.prompt.trim() &&

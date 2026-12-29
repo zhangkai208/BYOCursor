@@ -107,3 +107,88 @@ test('视觉请求只带一张合成图和问题，不附加窗口标题或历�
     },
   ])
 })
+import { endpoints } from '../src/shared/protocol.ts'
+test('路径拼接仅取决于用户选择，不猜测域名；完整端点不重复添加', () => {
+  const prefix = 'https://example.org/api/anthropic'
+  for (const suffix of ['', '/', '/v1', '/v1/', '/v1/messages']) {
+    assert.deepEqual(endpoints(prefix + suffix, { protocol: 'messages' }), {
+      generate: prefix + '/v1/messages',
+      models: prefix + '/v1/models',
+    })
+  }
+  assert.equal(endpoints(prefix, { protocol: 'chat' }).generate, prefix + '/chat/completions')
+  assert.equal(
+    endpoints(prefix + '/chat/completions', { protocol: 'chat' }).models,
+    prefix + '/models',
+  )
+  assert.throws(() => endpoints(prefix + '/v1/messages', { protocol: 'chat' }))
+  assert.throws(() => endpoints(prefix + '/chat/completions', { protocol: 'messages' }))
+})
+test('Messages 本机模拟：列表、固定测试文本、单张 JPEG 和多段纯文本回答', async (t) => {
+  const calls = []
+  const serviceConfig = await service(t, (req, res, body) => {
+    calls.push({ path: req.url, headers: req.headers, body })
+    res.end(
+      JSON.stringify(
+        body
+          ? {
+              content: [
+                { type: 'thinking', text: 'hidden' },
+                { type: 'text', text: '一' },
+                { type: 'tool_use', name: 'skip' },
+                { type: 'text', text: '二' },
+              ],
+            }
+          : { data: [{ id: 'mock' }] },
+      ),
+    )
+  })
+  const config = {
+    ...serviceConfig,
+    protocol: 'messages',
+    baseUrl: serviceConfig.baseUrl.replace(/v1$/, 'api/anthropic'),
+  }
+  assert.deepEqual(await listModels(config, signal()), ['mock'])
+  assert.match(await chat(config, signal()), /文本连接成功/)
+  assert.equal(
+    await chat(config, signal(), { prompt: '读图', image: 'data:image/jpeg;base64,/9j/2Q==' }),
+    '一\n二',
+  )
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    ['/api/anthropic/v1/models', '/api/anthropic/v1/messages', '/api/anthropic/v1/messages'],
+  )
+  for (const call of calls) {
+    assert.equal(call.headers['anthropic-version'], '2023-06-01')
+    assert.equal(call.headers['x-api-key'], 'fake-key')
+    assert.equal(call.headers.authorization, undefined)
+  }
+  assert.equal(calls[1].body.messages[0].content, '请只回复 OK。')
+  assert.ok(calls[2].body.max_tokens > 0)
+  assert.deepEqual(calls[2].body.messages[0].content, [
+    { type: 'text', text: '读图' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/2Q==' } },
+  ])
+})
+test('Messages 允许显式 Bearer，失败不重试也不改协议', async (t) => {
+  let calls = 0,
+    headers
+  const config = await service(t, (req, res) => {
+    calls++
+    headers = req.headers
+    res.writeHead(401)
+    res.end()
+  })
+  await assert.rejects(chat({ ...config, protocol: 'messages', auth: 'bearer' }, signal()), /401/)
+  assert.equal(calls, 1)
+  assert.equal(headers.authorization, 'Bearer fake-key')
+  assert.equal(headers['x-api-key'], undefined)
+})
+test('协议变更时不解密原密钥，旧截图预览不能使用新协议发送', async () => {
+  const saved = { baseUrl: 'https://example.org/v1', model: 'mock', encryptedKey: 'cipher' }
+  const input = { ...saved, protocol: 'messages', apiKey: '', keepKey: true }
+  assert.equal((await connection(input, saved, () => assert.fail())).key, '')
+  assert.ok(
+    !validQuestion({ ...input, prompt: 'hi', image: 'data:image/jpeg;base64,/9j/2Q==' }, saved),
+  )
+})

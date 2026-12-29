@@ -1,3 +1,4 @@
+import { endpoints, wireOptions } from '../shared/protocol'
 import { validQuestion } from './vision'
 import { bindCapture } from './capture'
 import { connection, listModels, chat, messageFor } from './provider'
@@ -87,7 +88,7 @@ export function bindSettings(win: BrowserWindow) {
         type: 'question',
         title: 'BYOCursor · 确认发送',
         message: '将当前截图和问题发给此模型？',
-        detail: `服务：${saved.baseUrl}\n模型：${saved.model}\n\n仅发送预览中的一张图片和问题。服务可能保存内容并计费，请确认不含隐私信息。`,
+        detail: `发送至：${endpoints(saved.baseUrl, saved).generate}\n模型：${saved.model}\n\n仅发送预览中的一张图片和问题。服务可能保存内容并计费，请确认不含隐私信息。`,
         buttons: ['取消', '确认发送'],
         defaultId: 0,
         cancelId: 0,
@@ -96,7 +97,13 @@ export function bindSettings(win: BrowserWindow) {
       if (response !== 1) return { error: '已取消，未发送截图。' }
       signal.throwIfAborted()
       const config = await connection(
-        { baseUrl: saved.baseUrl, model: saved.model, apiKey: '', keepKey: true },
+        {
+          ...wireOptions(saved),
+          baseUrl: saved.baseUrl,
+          model: saved.model,
+          apiKey: '',
+          keepKey: true,
+        },
         saved,
         decrypt,
       )

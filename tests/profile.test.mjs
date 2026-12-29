@@ -41,9 +41,17 @@ test('只写入加密器的输出，不向界面返回已存密钥或密文', as
   assert.deepEqual(record, {
     baseUrl,
     model: 'b',
+    protocol: 'chat',
+    auth: 'bearer',
     encryptedKey: Buffer.from('sealed').toString('base64'),
   })
-  assert.deepEqual(publicProfile(record), { baseUrl, model: 'b', hasKey: true })
+  assert.deepEqual(publicProfile(record), {
+    baseUrl,
+    model: 'b',
+    hasKey: true,
+    protocol: 'chat',
+    auth: 'bearer',
+  })
 })
 test('加密失败或模型名称为空时拒绝写入，不回退为明文', async () => {
   await assert.rejects(
@@ -52,4 +60,18 @@ test('加密失败或模型名称为空时拒绝写入，不回退为明文', as
     }),
   )
   await assert.rejects(prepareProfile({ ...input, model: '   ' }, old, unused))
+})
+
+test('旧配置默认 Chat；协议或认证变更时不复用已保存密钥', async () => {
+  assert.equal(publicProfile(old).protocol, 'chat')
+  const switched = await prepareProfile({ ...input, protocol: 'messages' }, old, unused)
+  assert.equal(switched.encryptedKey, undefined)
+  assert.equal(switched.auth, 'x-api-key')
+  const changed = await prepareProfile(
+    { ...input, protocol: 'messages', auth: 'bearer' },
+    { ...switched, encryptedKey: 'old' },
+    unused,
+  )
+  assert.equal(changed.encryptedKey, undefined)
+  await assert.rejects(prepareProfile({ ...input, protocol: 'unknown' }, old, unused))
 })

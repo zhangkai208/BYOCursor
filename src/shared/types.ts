@@ -1,9 +1,10 @@
-export interface ModelProfile {
+import type { WireOptions } from './protocol'
+export interface ModelProfile extends WireOptions {
   baseUrl: string
   model: string
   hasKey: boolean
 }
-export interface ProfileInput {
+export interface ProfileInput extends WireOptions {
   baseUrl: string
   model: string
   apiKey: string
@@ -14,7 +15,7 @@ export interface WindowChoice {
   ticket: string
   title: string
 }
-export interface VisionInput {
+export interface VisionInput extends WireOptions {
   baseUrl: string
   model: string
   prompt: string

@@ -1,13 +1,15 @@
+import { endpoints, sameTarget, wireOptions, type WireOptions } from '../shared/protocol.ts'
 import type { ModelProfile, ProfileInput } from '../shared/types'
 
-export interface StoredProfile {
+export interface StoredProfile extends WireOptions {
   baseUrl: string
   model: string
   encryptedKey?: string
 }
 
-export function publicProfile({ baseUrl, model, encryptedKey }: StoredProfile): ModelProfile {
-  return { baseUrl, model, hasKey: Boolean(encryptedKey) }
+export function publicProfile(profile: StoredProfile): ModelProfile {
+  const { baseUrl, model, encryptedKey } = profile
+  return { baseUrl, model, hasKey: Boolean(encryptedKey), ...wireOptions(profile) }
 }
 
 export function normalizeBase(input: string): string {
@@ -38,10 +40,11 @@ export async function prepareProfile(
   }
   const baseUrl = normalizeBase(input.baseUrl)
   const model = input.model.trim()
-  const result: StoredProfile = { baseUrl, model }
+  endpoints(baseUrl, input)
+  const result: StoredProfile = { baseUrl, model, ...wireOptions(input) }
   const key = input.apiKey.trim()
   if (key) result.encryptedKey = (await encrypt(key)).toString('base64')
-  else if (input.keepKey && previous?.baseUrl === baseUrl)
+  else if (input.keepKey && previous && sameTarget(result, previous))
     result.encryptedKey = previous.encryptedKey
   return result
 }

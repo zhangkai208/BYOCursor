@@ -1,9 +1,10 @@
+import { endpoints, sameTarget, wireOptions, type WireOptions } from '../shared/protocol.ts'
 import type { ProfileInput } from '../shared/types'
 import { normalizeBase, type StoredProfile } from './profile.ts'
 
 export type RequestKind = 'list' | 'probe' | 'vision'
 export type ImageQuestion = { prompt: string; image: string }
-export type Connection = { baseUrl: string; model: string; key: string }
+export type Connection = WireOptions & { baseUrl: string; model: string; key: string }
 
 // Never send raw transport errors, response bodies or provider messages through IPC.
 class ServiceError extends Error {}
@@ -39,15 +40,21 @@ export async function connection(
   } catch {
     throw new ServiceError('请使用 HTTPS 地址或本机 HTTP 地址，不要包含账号、查询参数或片段。')
   }
+  try {
+    endpoints(baseUrl, input)
+  } catch {
+    throw new ServiceError('请求路径与所选协议不匹配，请检查地址和协议。')
+  }
+  const target = { baseUrl, ...wireOptions(input) }
   let key = input.apiKey.trim()
-  if (!key && input.keepKey && saved?.baseUrl === baseUrl && saved.encryptedKey) {
+  if (!key && input.keepKey && saved?.encryptedKey && sameTarget(target, saved)) {
     try {
       key = await decrypt(saved.encryptedKey)
     } catch {
       throw new ServiceError('无法读取已保存的 Key，请重新输入。')
     }
   }
-  return { baseUrl, model: input.model.trim(), key }
+  return { ...target, model: input.model.trim(), key }
 }
 
 async function readJson(response: Response) {
@@ -80,16 +87,32 @@ async function request(
   image?: ImageQuestion,
 ) {
   const listing = kind === 'list'
+  const { protocol, auth } = wireOptions(config)
+  const messages = protocol === 'messages'
+  const urls = endpoints(config.baseUrl, config)
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (config.key) headers.Authorization = `Bearer ${config.key}`
+  if (messages) headers['anthropic-version'] = '2023-06-01'
+  if (config.key) {
+    if (auth === 'x-api-key') headers['x-api-key'] = config.key
+    else headers.Authorization = `Bearer ${config.key}`
+  }
   if (!listing) headers['Content-Type'] = 'application/json'
   const content = image
     ? [
         { type: 'text', text: image.prompt },
-        { type: 'image_url', image_url: { url: image.image } },
+        messages
+          ? {
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: 'image/jpeg',
+                data: image.image.slice('data:image/jpeg;base64,'.length),
+              },
+            }
+          : { type: 'image_url', image_url: { url: image.image } },
       ]
     : '请只回复 OK。'
-  const response = await fetch(config.baseUrl + (listing ? '/models' : '/chat/completions'), {
+  const response = await fetch(listing ? urls.models : urls.generate, {
     method: listing ? 'GET' : 'POST',
     redirect: 'manual',
     headers,
@@ -99,6 +122,7 @@ async function request(
       : JSON.stringify({
           model: config.model,
           stream: false,
+          ...(messages ? { max_tokens: image ? 2048 : 128 } : {}),
           messages: [{ role: 'user', content }],
         }),
   })
@@ -147,9 +171,27 @@ export async function chat(
   image?: ImageQuestion,
 ): Promise<string> {
   const result = await request(config, image ? 'vision' : 'probe', signal, image)
-  const answer = result?.choices?.[0]?.message?.content
+  const answer =
+    config.protocol === 'messages'
+      ? Array.isArray(result?.content)
+        ? result.content
+            .flatMap((block: unknown) => {
+              if (
+                block &&
+                typeof block === 'object' &&
+                'type' in block &&
+                block.type === 'text' &&
+                'text' in block &&
+                typeof block.text === 'string'
+              )
+                return [block.text]
+              return []
+            })
+            .join('\n')
+        : undefined
+      : result?.choices?.[0]?.message?.content
   if (typeof answer !== 'string' || !answer.trim())
-    throw new ServiceError('没有收到文本回答，请确认接口兼容 Chat Completions。')
+    throw new ServiceError('没有收到文本回答，请检查接口协议与模型名称。')
   if (!image) return '文本连接成功，不代表模型支持图片。'
   const text = config.key ? answer.replaceAll(config.key, '[已隐藏]') : answer
   return text.trim().slice(0, 16000)

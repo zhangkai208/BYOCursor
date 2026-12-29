@@ -13,6 +13,7 @@ import {
   Maximize2,
 } from '@lucide/vue'
 import type { WindowChoice, ModelProfile } from '../../shared/types'
+import { endpoints } from '../../shared/protocol'
 import { captureWindow } from './frame'
 
 const props = defineProps<{ profile: ModelProfile | null }>()
@@ -89,6 +90,8 @@ async function ask() {
   answer.value = error.value = ''
   try {
     const result = await window.byocursor.askImage({
+      protocol: props.profile.protocol,
+      auth: props.profile.auth,
       baseUrl: props.profile.baseUrl,
       model: props.profile.model,
       image: frame.value,
@@ -190,7 +193,7 @@ function close() {
       <div v-if="profile" class="destination">
         <ShieldCheck :size="16" />
         <div>
-          仅发送上图和问题至 <bdi>{{ profile.baseUrl }}</bdi
+          仅发送上图和问题至 <bdi>{{ endpoints(profile.baseUrl, profile).generate }}</bdi
           ><br />模型：<bdi>{{ profile.model }}</bdi> · 服务可能计费，请先检查隐私。
         </div>
       </div>

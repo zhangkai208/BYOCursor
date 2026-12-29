@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { LockKeyhole, X } from '@lucide/vue'
+import { endpoints, sameTarget, type Protocol, type Auth } from '../../shared/protocol'
 import type { ModelProfile } from '../../shared/types'
 
 const emit = defineEmits<{ saved: [profile: ModelProfile] }>()
 const props = defineProps<{ current: ModelProfile | null }>()
-const presets = [
-  { name: '自定义 · OpenAI 兼容', url: '' },
-  { name: '阿里云百炼 · 北京', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
-  { name: '智谱开放平台', url: 'https://open.bigmodel.cn/api/paas/v4' },
-  { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
-  { name: 'Ollama · 本机', url: 'http://127.0.0.1:11434/v1' },
-]
 const desktop = Boolean(window.byocursor)
 const dialog = ref<HTMLDialogElement>()
-const selected = ref('')
+const protocol = ref<Protocol>('chat')
+const auth = ref<Auth>('bearer')
+function setProtocol(next: Protocol) {
+  if (next === protocol.value) return
+  protocol.value = next
+  auth.value = next === 'messages' ? 'x-api-key' : 'bearer'
+}
 const base = ref('')
 const model = ref('')
 const apiKey = ref('')
@@ -25,14 +25,21 @@ const checking = ref<'list' | 'probe' | null>(null)
 const busy = computed(() => saving.value || !!checking.value)
 const models = ref<string[]>([])
 const status = ref('')
-watch([base, apiKey, model, remove], () => {
+watch([base, apiKey, model, remove, protocol, auth], () => {
   status.value = error.value = ''
 })
-watch([base, apiKey, remove], () => {
+watch([base, apiKey, remove, protocol, auth], () => {
   models.value = []
 })
 function values() {
-  return { baseUrl: base.value, model: model.value, apiKey: apiKey.value, keepKey: keep.value }
+  return {
+    protocol: protocol.value,
+    auth: auth.value,
+    baseUrl: base.value,
+    model: model.value,
+    apiKey: apiKey.value,
+    keepKey: keep.value,
+  }
 }
 async function probe(kind: 'list' | 'probe') {
   if (!desktop || busy.value) return
@@ -55,24 +62,47 @@ async function probe(kind: 'list' | 'probe') {
 function cancel() {
   void window.byocursor.cancelRequest()
 }
-const same = computed(() => base.value.trim().replace(/\/+$/, '') === props.current?.baseUrl)
+const same = computed(
+  () =>
+    !!props.current &&
+    sameTarget(
+      {
+        baseUrl: base.value.trim().replace(/\/+$/, ''),
+        protocol: protocol.value,
+        auth: auth.value,
+      },
+      props.current,
+    ),
+)
+const target = computed(() => {
+  if (!base.value.trim()) return ''
+  try {
+    const url = new URL(base.value.trim())
+    if (
+      url.username ||
+      url.password ||
+      /[?#]/.test(url.href) ||
+      !['http:', 'https:'].includes(url.protocol)
+    )
+      return ''
+    return endpoints(url.href, { protocol: protocol.value }).generate
+  } catch {
+    return ''
+  }
+})
 const keep = computed(() => !!props.current?.hasKey && same.value && !remove.value)
 function open() {
   models.value = []
   status.value = ''
   base.value = props.current?.baseUrl ?? ''
-  selected.value = presets.find((p) => p.url === base.value)?.url ?? ''
+  protocol.value = props.current?.protocol ?? 'chat'
+  auth.value = props.current?.auth ?? (protocol.value === 'messages' ? 'x-api-key' : 'bearer')
   model.value = props.current?.model ?? ''
   apiKey.value = error.value = ''
   remove.value = false
   dialog.value?.showModal()
 }
 defineExpose({ open })
-function selectPreset() {
-  base.value = selected.value
-  model.value = ''
-  changeBase()
-}
 function changeBase() {
   apiKey.value = ''
   remove.value = false
@@ -118,40 +148,39 @@ async function save() {
           <X :size="18" />
         </button>
       </div>
-      <p v-if="desktop">
-        保存不联网。获取列表和测试会访问下方地址，测试会发送固定短文本，可能计费。
-      </p>
+      <p v-if="desktop">保存不联网。测试连接会发送一条短文本，可能计费。</p>
       <p v-else>网页仅供预览，请在桌面版中配置和保存密钥。</p>
       <fieldset :disabled="busy">
-        <label
-          >模型服务<select v-model="selected" @change="selectPreset">
-            <option v-for="p in presets" :key="p.name" :value="p.url">{{ p.name }}</option>
-          </select></label
-        >
+        <div class="caption" id="protocol-label">接口协议</div>
+        <div class="protocol" role="group" aria-labelledby="protocol-label">
+          <button type="button" :aria-pressed="protocol === 'chat'" @click="setProtocol('chat')">
+            Chat Completions
+          </button>
+          <button
+            type="button"
+            :aria-pressed="protocol === 'messages'"
+            @click="setProtocol('messages')"
+          >
+            Messages
+          </button>
+        </div>
         <label
           >API Base URL<input
             v-model="base"
             required
             type="url"
-            :readonly="!!selected"
-            placeholder="https://example.com/v1"
+            :placeholder="
+              protocol === 'messages' ? 'https://example.com/api' : 'https://example.com/v1'
+            "
             maxlength="2048"
             spellcheck="false"
             @input="changeBase"
         /></label>
-        <p>远程服务仅支持 HTTPS，本机可用 HTTP。</p>
-        <datalist id="available-models">
-          <option v-for="id in models" :key="id" :value="id" />
-        </datalist>
-        <label
-          >模型名称<input
-            v-model="model"
-            list="available-models"
-            required
-            maxlength="256"
-            placeholder="填写服务商提供的模型 ID"
-            spellcheck="false"
-        /></label>
+        <p v-if="target" class="endpoint">
+          请求地址：<bdi>{{ target }}</bdi>
+        </p>
+        <p v-else-if="base.trim()" class="notice">请检查地址格式与所选协议。</p>
+        <p v-else>远程服务仅支持 HTTPS，本机可用 HTTP。</p>
         <label
           >API Key（可选）<input
             v-model="apiKey"
@@ -165,38 +194,58 @@ async function save() {
           ><input type="checkbox" v-model="remove" />保存时移除已存的 Key</label
         >
         <p v-if="current?.hasKey && !same" class="notice">
-          更换服务地址后将移除原 Key，不会自动迁移。
+          地址、协议或认证已变化。原 Key 不会沿用，保存时将被替换或移除。
         </p>
         <p v-else-if="desktop" class="flex items-center gap-1">
           <LockKeyhole :size="13" />Key 由 Windows 加密后保存在本机。
         </p>
-        <div class="flex gap-2 mt-4" v-if="desktop">
-          <button class="test" type="button" :disabled="!base.trim()" @click="probe('list')">
-            {{ checking === 'list' ? '获取中…' : '获取模型' }}
-          </button>
+        <label for="model-id">模型名称</label>
+        <div class="model-row">
+          <input
+            id="model-id"
+            v-model="model"
+            list="available-models"
+            required
+            maxlength="256"
+            placeholder="输入模型 ID 或从列表选择"
+            spellcheck="false"
+          />
           <button
+            v-if="desktop"
             class="test"
             type="button"
-            :disabled="!base.trim() || !model.trim()"
+            :disabled="!target"
+            @click="probe('list')"
+          >
+            {{ checking === 'list' ? '获取中…' : '获取模型' }}
+          </button>
+        </div>
+        <datalist id="available-models">
+          <option v-for="id in models" :key="id" :value="id" />
+        </datalist>
+        <details>
+          <summary>高级设置</summary>
+          <label
+            >认证方式<select v-model="auth">
+              <option value="bearer">Authorization: Bearer</option>
+              <option value="x-api-key">x-api-key</option>
+            </select></label
+          >
+        </details>
+        <p role="status" v-if="status" class="success">{{ status }}</p>
+        <div v-if="error" role="alert" class="notice">{{ error }}</div>
+        <div class="flex justify-end gap-2 mt-6">
+          <button
+            v-if="desktop"
+            class="test mr-auto"
+            type="button"
+            :disabled="!target || !model.trim()"
             @click="probe('probe')"
           >
             {{ checking === 'probe' ? '测试中…' : '测试连接' }}
           </button>
-        </div>
-        <select
-          v-if="models.length"
-          aria-label="已获取的模型"
-          :value="models.includes(model) ? model : ''"
-          @change="model = ($event.target as HTMLSelectElement).value"
-        >
-          <option disabled value="">从列表中选择模型</option>
-          <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
-        </select>
-        <p role="status" v-if="status" class="success">{{ status }}</p>
-        <div v-if="error" role="alert" class="notice">{{ error }}</div>
-        <div class="flex justify-end gap-2 mt-6">
           <button type="button" class="px-4" @click="dialog?.close()">取消</button>
-          <button class="primary" :disabled="!desktop || !model.trim() || !base.trim()">
+          <button class="primary" :disabled="!desktop || !model.trim() || !target">
             {{ saving ? '正在保存…' : '保存设置' }}
           </button>
         </div>
@@ -207,6 +256,60 @@ async function save() {
 </template>
 
 <style scoped>
+.caption {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 16px 0 6px;
+}
+.protocol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 11px;
+  background: #f1f2f7;
+  gap: 4px;
+}
+.protocol button {
+  padding: 7px 5px;
+  justify-content: center;
+  color: #64697b;
+  font-size: 13px;
+  font-weight: 500;
+}
+.protocol button[aria-pressed='true'] {
+  background: white;
+  color: #434aba;
+  box-shadow: 0 1px 4px #21245a1a;
+  border-radius: 8px;
+}
+.endpoint {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.model-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-top: 6px;
+}
+.model-row input#model-id {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+}
+details {
+  margin-top: 15px;
+  font-size: 12px;
+  color: var(--muted);
+}
+summary {
+  cursor: pointer;
+  width: fit-content;
+}
+details label {
+  margin-top: 8px;
+  color: #40445a;
+}
 .test {
   padding: 7px 12px;
   font-size: 13px;
@@ -245,10 +348,6 @@ select {
   margin-top: 6px;
   font-weight: 400;
   user-select: text;
-}
-input:read-only:not([type='checkbox']) {
-  background: #f7f8fb;
-  color: #636677;
 }
 input:focus,
 select:focus {

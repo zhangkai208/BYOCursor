@@ -14,7 +14,7 @@ import {
 } from '@lucide/vue'
 import type { WindowChoice, ModelProfile } from '../../shared/types'
 import { endpoints } from '../../shared/protocol'
-import { BlackFrameError, captureWindow } from './frame'
+import { BlackFrameError, captureWindow, pastedFrame } from './frame'
 
 const props = defineProps<{ profile: ModelProfile | null }>()
 const emit = defineEmits<{ settings: [] }>()
@@ -46,6 +46,8 @@ function reset() {
 function open(question: string) {
   prompt.value = question.trim() || '请概括这个窗口的内容，并指出需要我注意的地方。'
   modal.value?.showModal()
+  // The selected window button loses focus when its list is replaced by a spinner.
+  window.addEventListener('paste', paste)
   void refresh()
 }
 defineExpose({ open })
@@ -63,25 +65,42 @@ async function refresh() {
     if (id === version) pending.value = null
   }
 }
-async function choose(item: WindowChoice) {
+function paste(event: ClipboardEvent) {
+  if (!desktop || frame.value || pending.value || !modal.value?.open) return
+  const file = event.clipboardData?.files[0]
+  if (!file?.type.startsWith('image/')) return
+  event.preventDefault()
+  void preview(file)
+}
+async function preview(item: WindowChoice | File) {
   if (pending.value) return
   const id = version
   pending.value = 'frame'
   error.value = ''
   try {
     capture = new AbortController()
-    const jpeg = await captureWindow(item.ticket, capture.signal)
+    const jpeg =
+      item instanceof File
+        ? await pastedFrame(item)
+        : await captureWindow(item.ticket, capture.signal)
     if (id !== version) return
-    title.value = item.title
+    title.value = item instanceof File ? '手动粘贴的截图' : item.title
     frame.value = jpeg
     choices.value = []
   } catch (err) {
     if (id === version) {
-      choices.value = []
-      error.value =
-        err instanceof BlackFrameError
-          ? '连续截到黑屏，未发送。请将目标窗口从最小化状态恢复，确保内容可见，再刷新重试。'
-          : '未取得画面。请恢复目标窗口，确认标题未变化，再刷新列表重试。'
+      if (item instanceof File) {
+        error.value =
+          err instanceof BlackFrameError
+            ? '粘贴的图片接近全黑，请检查后重新截图。'
+            : '无法读取图片，请粘贴不超过 16 MB 的 PNG 或 JPEG。'
+      } else {
+        choices.value = []
+        error.value =
+          err instanceof BlackFrameError
+            ? '连续截到黑屏，未发送。请恢复目标窗口后刷新重试，或按 Win + Shift + S 截图，回到这里按 Ctrl + V 粘贴。'
+            : '未取得画面。请恢复目标窗口，确认标题未变化，再刷新列表重试。'
+      }
     }
   } finally {
     if (id === version) pending.value = null
@@ -118,6 +137,7 @@ function settings() {
   emit('settings')
 }
 function close() {
+  window.removeEventListener('paste', paste)
   reset()
   prompt.value = ''
 }
@@ -147,7 +167,7 @@ function close() {
         请在 Windows 桌面版使用截图问答。网页预览不会读取本机窗口。
       </p>
       <template v-else>
-        <p class="hint">点选后截取一张图片供本地预览。不会录音，也不会自动上传。</p>
+        <p class="hint">点选窗口，或按 Ctrl + V 粘贴截图。仅在本地预览，不会自动上传。</p>
         <div class="toolbar">
           <label class="filter"
             ><Search :size="16" /><input
@@ -162,13 +182,13 @@ function close() {
         <div class="windows">
           <p v-if="pending" role="status">
             <LoaderCircle class="animate-spin" :size="17" />{{
-              pending === 'frame' ? '正在截取所选窗口…' : '正在读取窗口列表…'
+              pending === 'frame' ? '正在检查画面…' : '正在读取窗口列表…'
             }}
           </p>
           <p v-else-if="!filtered.length && !error">
             {{ search ? '没有匹配的窗口' : '请先打开一个应用，再刷新列表。' }}
           </p>
-          <button v-else v-for="item in filtered" :key="item.ticket" @click="choose(item)">
+          <button v-else v-for="item in filtered" :key="item.ticket" @click="preview(item)">
             <Monitor :size="16" /><span class="truncate">{{ item.title }}</span
             ><ArrowUpRight class="ml-auto" :size="15" />
           </button>
@@ -183,7 +203,7 @@ function close() {
         </button>
       </div>
       <button class="shot" title="放大检查截图" @click="zoom?.showModal()">
-        <img alt="即将发送的窗口截图" :src="frame" /><Maximize2 :size="18" />
+        <img alt="即将发送的截图" :src="frame" /><Maximize2 :size="18" />
       </button>
       <label class="question"
         >向模型提问<textarea

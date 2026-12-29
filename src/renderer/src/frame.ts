@@ -145,3 +145,15 @@ export async function captureWindow(ticket: string, signal: AbortSignal) {
     signal,
   )
 }
+
+// Only decode the image supplied by an explicit paste event. Never poll the clipboard.
+export async function pastedFrame(file: File) {
+  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 16 * 1024 * 1024)
+    throw Error('invalid clipboard image')
+  const bitmap = await createImageBitmap(file)
+  try {
+    return toJpeg(bitmap, bitmap.width, bitmap.height)
+  } finally {
+    bitmap.close()
+  }
+}

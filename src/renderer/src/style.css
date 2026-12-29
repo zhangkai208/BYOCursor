@@ -309,3 +309,77 @@ dialog::backdrop {
 .center {
   grid-template-columns: minmax(0, 1fr);
 }
+.modes {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin: -10px auto 16px;
+  width: fit-content;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f2f3f8;
+}
+.modes button {
+  font-size: 13px;
+  color: #64697b;
+  padding: 7px 15px;
+  gap: 6px;
+}
+.modes button[aria-pressed='true'] {
+  color: #434aba;
+  background: white;
+  box-shadow: 0 1px 4px #21245a1a;
+}
+.task-info {
+  font-size: 12px;
+  text-align: center;
+  color: #656979;
+  margin: 14px auto 0;
+}
+.task-info p {
+  color: #137457;
+  font-size: 13px;
+  user-select: text;
+}
+.task-info .failed {
+  color: #a34223;
+}
+.task-info ol,
+.task-live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.task-info ol {
+  margin: 10px 0;
+}
+.task-info li + li::before {
+  content: '›';
+  margin-right: 7px;
+  color: #979cad;
+}
+.task-live {
+  font-size: 13px;
+  color: #444ab6;
+}
+.stop-task,
+.run-note {
+  flex-shrink: 0;
+}
+.stop-task,
+.stop-task:not(:disabled):hover {
+  background: #b73444;
+}
+@media (max-height: 680px) {
+  .hero {
+    width: 112px;
+  }
+  h1 {
+    margin: 4px 0 20px;
+  }
+  .center {
+    padding-block: 12px;
+  }
+}

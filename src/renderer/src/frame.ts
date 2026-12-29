@@ -14,13 +14,20 @@ export async function oneFrame(
   open: () => Promise<MediaStream>,
   read: (stream: MediaStream) => Promise<string>,
   timeoutMs = 8000,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted()
   let stream: MediaStream | undefined
   let expired = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const stop = (media: MediaStream) => media.getTracks().forEach((track) => track.stop())
+  let rejectCancel!: (err: Error) => void
+  const cancel = new Promise<never>((_, reject) => {
+    rejectCancel = reject
+  })
+  const abort = () => rejectCancel(new Error('cancelled'))
   const capture = open().then((media) => {
-    if (expired) {
+    if (expired || signal?.aborted) {
       stop(media)
       throw Error('expired')
     }
@@ -30,13 +37,17 @@ export async function oneFrame(
     return read(media)
   })
   try {
+    signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) abort()
     return await Promise.race([
+      cancel,
       capture,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(Error('capture timeout')), timeoutMs)
       }),
     ])
   } finally {
+    signal?.removeEventListener('abort', abort)
     expired = true
     clearTimeout(timer)
     if (stream) stop(stream)
@@ -67,10 +78,12 @@ async function encodeFrame(stream: MediaStream) {
   }
 }
 
-export async function captureWindow(ticket: string) {
+export async function captureWindow(ticket: string, signal: AbortSignal) {
   if (!(await window.byocursor.armWindow(ticket))) throw Error('invalid selection')
   return oneFrame(
     () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
     encodeFrame,
+    8000,
+    signal,
   )
 }

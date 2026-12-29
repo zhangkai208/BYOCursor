@@ -32,8 +32,11 @@ const error = ref('')
 const prompt = ref('')
 const answer = ref('')
 const reply = ref<HTMLElement>()
+let capture: AbortController | undefined
 let version = 0
 function reset() {
+  capture?.abort()
+  capture = undefined
   version++
   choices.value = []
   pending.value = null
@@ -65,7 +68,8 @@ async function choose(item: WindowChoice) {
   pending.value = 'frame'
   error.value = ''
   try {
-    const jpeg = await captureWindow(item.ticket)
+    capture = new AbortController()
+    const jpeg = await captureWindow(item.ticket, capture.signal)
     if (id !== version) return
     title.value = item.title
     frame.value = jpeg

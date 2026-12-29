@@ -75,3 +75,30 @@ test('超时后关闭迟到的视频流，不再读取画面', async () => {
   assert.equal(source.count(), 1)
   assert.equal(read, false)
 })
+test('关闭对话框时立即结束正在编码的流；已取消时不申请新流', async () => {
+  const controller = new AbortController()
+  const source = media()
+  const started = Promise.withResolvers()
+  const result = oneFrame(
+    async () => source,
+    () => {
+      started.resolve()
+      return new Promise(() => {})
+    },
+    8000,
+    controller.signal,
+  )
+  await started.promise
+  controller.abort()
+  await assert.rejects(result, /cancelled/)
+  assert.equal(source.count(), 1)
+  await assert.rejects(
+    oneFrame(
+      () => assert.fail(),
+      () => assert.fail(),
+      8000,
+      controller.signal,
+    ),
+    { name: 'AbortError' },
+  )
+})

@@ -14,7 +14,7 @@
     "check": "vue-tsc --noEmit",
     "build": "pnpm check && electron-vite build",
     "start": "electron .",
-    "test": "node --experimental-strip-types --test tests/profile.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
     "@lucide/vue": "1.96.0",

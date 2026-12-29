@@ -1,7 +1,8 @@
 import { app, dialog, shell, type BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
-import { stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { stat, lstat, realpath } from 'node:fs/promises'
+import { folderLabel, type FolderCommand } from '../shared/folder'
+import { join, relative } from 'node:path'
 import {
   address,
   applications,
@@ -10,7 +11,7 @@ import {
   type CommandResult,
 } from '../shared/command'
 
-type Program = Exclude<keyof typeof applications, 'downloads'>
+type Program = keyof typeof applications
 const installations: Record<Program, string[]> = {
   chrome: ['Google/Chrome/Application/chrome.exe'],
   edge: ['Microsoft/Edge/Application/msedge.exe'],
@@ -46,6 +47,30 @@ function launch(file: string, url?: string) {
     })
   })
 }
+async function openFolder(cmd: FolderCommand, signal: AbortSignal): Promise<CommandResult> {
+  const label = folderLabel(cmd)
+  try {
+    const base = app.getPath(cmd.root)
+    const path = cmd.child ? join(base, cmd.child) : base
+    // openPath can also launch files. Accept only directories, never child links or junctions.
+    if (cmd.child) {
+      const entry = await lstat(path)
+      if (
+        !entry.isDirectory() ||
+        entry.isSymbolicLink() ||
+        relative(await realpath(base), await realpath(path)).toLowerCase() !==
+          cmd.child.toLowerCase()
+      )
+        return { error: '只能打开指定位置的直属文件夹，不会启动文件或跟随目录链接。' }
+    } else if (!(await stat(base)).isDirectory()) return { error: `${label}不可用。` }
+    signal.throwIfAborted()
+    if (!(await shell.openPath(path))) return { message: `已请求打开 ${label}` }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      return { error: `未找到 ${label}。请核对位置和名称。` }
+  }
+  return { error: `无法打开 ${label}，请检查目录和访问权限。` }
+}
 export async function executeCommand(
   win: BrowserWindow,
   cmd: Command,
@@ -53,13 +78,24 @@ export async function executeCommand(
   signal: AbortSignal,
 ): Promise<CommandResult> {
   if (cmd.action === 'observe' || cmd.action === 'control') return { window: cmd.action }
-  if (cmd.action !== 'open' && cmd.action !== 'web' && cmd.action !== 'url')
+  if (
+    cmd.action !== 'open' &&
+    cmd.action !== 'web' &&
+    cmd.action !== 'url' &&
+    cmd.action !== 'folder'
+  )
     return {
       error: '未识别可执行的安全动作。请换个说法，例如「打开微信」或「在 GitHub 搜索 Electron」。',
     }
-  const url = cmd.action === 'open' ? undefined : address(cmd)
-  const program = cmd.action === 'open' ? cmd.app : cmd.browser
-  const name = program === 'default' ? '默认浏览器' : applications[program]
+  const url = cmd.action === 'web' || cmd.action === 'url' ? address(cmd) : undefined
+  const program =
+    cmd.action === 'open' ? cmd.app : cmd.action === 'folder' ? undefined : cmd.browser
+  const name =
+    cmd.action === 'folder'
+      ? folderLabel(cmd)
+      : program && program !== 'default'
+        ? applications[program]
+        : '默认浏览器'
   const detail =
     cmd.action === 'web'
       ? `${destinations[cmd.site].name}${cmd.query ? ' · 搜索「' + cmd.query + '」' : ''}`
@@ -83,12 +119,10 @@ export async function executeCommand(
   }
   signal.throwIfAborted()
   try {
-    if (program === 'downloads') {
-      const error = await shell.openPath(app.getPath('downloads'))
-      if (error) return { error: '无法打开系统下载目录。' }
-    } else if (program === 'default' && url) {
+    if (cmd.action === 'folder') return openFolder(cmd, signal)
+    if (program === 'default' && url) {
       await shell.openExternal(url)
-    } else if (program !== 'default') {
+    } else if (program && program !== 'default') {
       const file = await installed(program)
       if (!file)
         return {

@@ -62,7 +62,7 @@ app.once('browser-window-created', (_, win) => {
       const cp = require('node:child_process')
       const fs = require('node:fs/promises')
       const { EventEmitter } = require('node:events')
-      const originals = [shell.openExternal, shell.openPath, cp.spawn, fs.stat]
+      const originals = [shell.openExternal, shell.openPath, cp.spawn, fs.stat, app.getPath]
       const opened = []
       try {
         shell.openExternal = async (url) => {
@@ -72,7 +72,10 @@ app.once('browser-window-created', (_, win) => {
           opened.push(path)
           return ''
         }
-        fs.stat = async (path) => ({ isFile: () => path.endsWith('chrome.exe') })
+        fs.stat = async (path) => ({
+          isFile: () => path.endsWith('chrome.exe'),
+          isDirectory: () => !path.endsWith('.exe'),
+        })
         cp.spawn = (file, args, options) => {
           opened.push({ file, args, options })
           const child = new EventEmitter()
@@ -108,12 +111,38 @@ app.once('browser-window-created', (_, win) => {
         assert.equal(opened.length, 3)
         assert.equal(opened[1], app.getPath('downloads'))
         assert.equal(new URL(opened[2]).searchParams.get('keyword'), 'Vue3 教程')
+        const task = (text) => run((value) => window.byocursor.runTask(value, null), text)
+        for (const [root, label] of Object.entries({
+          desktop: '桌面',
+          documents: '文档',
+          pictures: '图片',
+          music: '音乐',
+          videos: '视频',
+        })) {
+          assert.ok((await task(`打开${label}文件夹`)).message)
+          assert.equal(opened.at(-1), app.getPath(root))
+        }
+        // A redirected test desktop with one real folder, a file and a missing entry.
+        const desktop = await fs.mkdtemp(join(dir, 'desktop-'))
+        const project = join(desktop, '测试项目')
+        await fs.mkdir(project)
+        await fs.writeFile(join(desktop, '示例.txt'), 'fixture')
+        app.getPath = (name) => (name === 'desktop' ? desktop : originals[4].call(app, name))
+        assert.ok((await task('打开桌面上的测试项目文件夹')).message)
+        assert.equal(opened.at(-1), project)
+        const before = opened.length
+        assert.match((await task('打开桌面上的示例.txt文件夹')).error, /不会启动文件/)
+        assert.match((await task('打开桌面上的缺失文件夹')).error, /未找到/)
+        assert.equal(opened.length, before)
+        console.log(
+          'PASS system folders, redirected desktop, child directory and non-directory rejection',
+        )
         assert.equal(calls.length, 0)
         console.log(
           'PASS unified input, Chrome arguments, default browser, downloads, missing app and zero model calls',
         )
       } finally {
-        ;[shell.openExternal, shell.openPath, cp.spawn, fs.stat] = originals
+        ;[shell.openExternal, shell.openPath, cp.spawn, fs.stat, app.getPath] = originals
       }
       const form = {
         model: 'mock',

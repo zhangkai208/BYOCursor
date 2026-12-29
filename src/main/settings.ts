@@ -113,7 +113,7 @@ export function bindSettings(win: BrowserWindow) {
           decrypt,
         )
         signal.throwIfAborted()
-        const command = parseIntent(await chat(config, signal, instruction(goal)))
+        const command = parseIntent(await chat(config, signal, instruction(goal)), goal)
         if (!command) return { error: '模型未返回受支持的动作，未执行。请换个说法。' }
         return executeCommand(win, command, true, signal)
       })

@@ -1,3 +1,4 @@
+import { folders, localFolder, modelFolder, type FolderCommand } from './folder.ts'
 // No file paths, command lines or arbitrary URLs in the model's action vocabulary.
 export const destinations = {
   github: {
@@ -35,11 +36,11 @@ export const applications = {
   chrome: 'Chrome',
   edge: 'Edge',
   wechat: '微信',
-  downloads: '下载文件夹',
 }
 type Site = keyof typeof destinations
 export type Browser = 'default' | 'chrome' | 'edge'
 export type Command =
+  | FolderCommand
   | { action: 'open'; app: keyof typeof applications }
   | { action: 'web'; browser: Browser; site: Site; query: string }
   | { action: 'url'; browser: Browser; url: string }
@@ -110,16 +111,18 @@ export function localCommand(input: string): Command | undefined {
     .replace(/[。！]$/, '')
     .trim()
   if (!text || text.length > 3000) return { action: 'unknown' }
+  const folder = localFolder(text)
+  if (folder) return folder
   const app = text
     .replace(/(chrome|edge)\s*浏览器$/i, '$1')
     .match(
-      /^(?:打开|开启|启动|运行)(?:一下)?\s*(微信|wechat|weixin|chrome|谷歌浏览器|edge|微软浏览器|下载(?:文件夹|目录))$/i,
+      /^(?:打开|开启|启动|运行)(?:一下)?\s*(微信|wechat|weixin|chrome|谷歌浏览器|edge|微软浏览器)$/i,
     )
   if (app) {
     const browser = browserFor(app[1])
     return {
       action: 'open',
-      app: browser !== 'default' ? browser : app[1].startsWith('下载') ? 'downloads' : 'wechat',
+      app: browser !== 'default' ? browser : 'wechat',
     }
   }
   const prefix = text.match(
@@ -156,11 +159,12 @@ export function localCommand(input: string): Command | undefined {
 
 export function instruction(goal: string) {
   return `判断一条 Windows 指令的意图。只返回一个 JSON，不要解释。以下是允许的结构：
-{"action":"open","app":"chrome|edge|wechat|downloads"} 打开应用或下载目录；
+{"action":"open","app":"chrome|edge|wechat"} 打开应用；
+{"action":"folder","root":"${Object.keys(folders).join('|')}"} 打开一个 Windows 用户文件夹，root 只选一项。若用户明确给出该目录直属子文件夹的原名，可另加 child 字段，禁止输出路径或猜测名称；
 {"action":"web","browser":"default|chrome|edge","site":"github|bilibili|bing|baidu|google","query":"搜索词"} 打开站点或搜索。每个枚举选一个值。未指定浏览器用 default，未指定搜索引擎用 bing。只打开首页时 query 为空字符串。搜索词要精简，保留关键术语，不得包含用户的隐私信息。
 {"action":"observe"} 只需看窗口并回答；{"action":"control"} 需要在已有窗口中点击按钮、导航查找并核对；{"action":"unknown"} 无法完成、存在歧义、涉及敏感操作或需要执行命令。不要虚构站点、文件、网址或编写代码。用户任务：${JSON.stringify(goal)}`
 }
-export function parseIntent(reply: string): Command | undefined {
+export function parseIntent(reply: string, goal = ''): Command | undefined {
   if (reply.length > 1200) return
   let item
   try {
@@ -171,6 +175,7 @@ export function parseIntent(reply: string): Command | undefined {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return
   const count = Object.keys(item).length
   const { action, app, site, browser, query } = item
+  if (action === 'folder') return modelFolder(item, goal)
   if (count === 1 && (action === 'observe' || action === 'control' || action === 'unknown'))
     return { action }
   if (

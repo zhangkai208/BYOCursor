@@ -21,6 +21,7 @@ import CursorArt from './CursorArt.vue'
 import ModelSettings from './ModelSettings.vue'
 import VisionDialog from './VisionDialog.vue'
 import type { ModelProfile } from '../../shared/types'
+import { folderLabel } from '../../shared/folder'
 import { localCommand, destinations, applications } from '../../shared/command'
 const examples = [
   { title: '搜索开源项目', icon: Search, text: '用 Chrome 在 GitHub 搜索 Electron 桌面应用' },
@@ -55,6 +56,8 @@ const hint = computed(() => {
       ? `仅发送任务文字至 ${new URL(profile.value.baseUrl).host} 理解意图`
       : '这条指令需要配置模型'
   switch (cmd.action) {
+    case 'folder':
+      return `本地打开 · ${folderLabel(cmd)}`
     case 'open':
       return `本地打开 · ${applications[cmd.app]}`
     case 'web':

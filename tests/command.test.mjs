@@ -21,7 +21,7 @@ test('明确的中文任务直接生成指定浏览器和站点的动作', () =>
   }
   assert.equal(address(localCommand('打开 GitHub')), 'https://github.com/')
   assert.equal(localCommand('打开微信').app, 'wechat')
-  assert.equal(localCommand('请帮我打开下载文件夹').app, 'downloads')
+  assert.equal(localCommand('请帮我打开下载文件夹').root, 'downloads')
   assert.equal(localCommand('启动 Chrome').app, 'chrome')
   assert.equal(localCommand('打开 Chrome 浏览器').app, 'chrome')
   assert.equal(localCommand('打开谷歌浏览器并访问 github.com').url, 'https://github.com/')
@@ -72,4 +72,69 @@ test('模型只可选择白名单动作，不接受命令行、URL、越权字�
     { action: 'control', id: 1 },
   ])
     assert.equal(parseIntent(JSON.stringify(item)), undefined)
+})
+
+test('常用文件夹的不同说法直接解析，不需要模型或固定整句', () => {
+  for (const [root, examples] of Object.entries({
+    desktop: [
+      '打开桌面文件夹',
+      '请帮我打开一下桌面',
+      '打开我的桌面目录',
+      '进入 Desktop',
+      '打开桌面的文件夹',
+    ],
+    downloads: ['打开下载文件夹', '打开下载目录', '打开下载', '进入 Downloads'],
+    documents: ['前往我的文档', '打开文档文件夹'],
+    pictures: ['打开图片目录'],
+    music: ['进入音乐文件夹'],
+    videos: ['转到视频目录'],
+  })) {
+    for (const text of examples)
+      assert.deepEqual(localCommand(text), { action: 'folder', root }, text)
+    assert.deepEqual(parseIntent(JSON.stringify({ action: 'folder', root })), {
+      action: 'folder',
+      root,
+    })
+  }
+  assert.equal(localCommand('打开桌面上的微信'), undefined)
+  assert.equal(localCommand('打开桌面文件夹然后删除文件'), undefined)
+})
+test('任意明确命名的一级子文件夹使用同一种动作，本地和模型均拒绝路径及越权字段', () => {
+  const cmd = { action: 'folder', root: 'desktop', child: 'BYOCursor' }
+  const goal = '打开桌面上的 BYOCursor 文件夹'
+  assert.deepEqual(localCommand(goal), cmd)
+  assert.deepEqual(parseIntent(JSON.stringify(cmd), goal), cmd)
+  assert.deepEqual(localCommand('进入文档里的「项目 A」目录'), {
+    action: 'folder',
+    root: 'documents',
+    child: '项目 A',
+  })
+  assert.deepEqual(localCommand('打开下载目录下的测试文件夹'), {
+    action: 'folder',
+    root: 'downloads',
+    child: '测试',
+  })
+  for (const value of [
+    { ...cmd, root: 'appData' },
+    { ...cmd, root: '__proto__' },
+    { ...cmd, child: '别的名字' },
+    { ...cmd, path: 'D:\\' },
+  ])
+    assert.equal(parseIntent(JSON.stringify(value), goal), undefined)
+  for (const child of [
+    '..',
+    '../test',
+    'C:\\temp',
+    'a:b',
+    'a\\b',
+    'a/b',
+    'nul',
+    'CON.txt',
+    'xx.',
+    'a\u202eb',
+  ]) {
+    const text = `打开桌面上的 ${child} 文件夹`
+    assert.equal(parseIntent(JSON.stringify({ ...cmd, child }), text), undefined)
+    assert.equal(localCommand(text)?.action, 'unknown', child)
+  }
 })

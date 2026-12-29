@@ -12,6 +12,7 @@ app.setPath('sessionData', dir)
 delete process.env.ELECTRON_RENDERER_URL
 const fixture = 'byocursor-test-only'
 const calls = []
+let modelReply = 'OK'
 const ids = [
   'mock',
   'mock-vision',
@@ -34,8 +35,8 @@ const server = createServer((req, res) => {
       req.url.endsWith('/v1/models')
         ? { data: ids.map((id) => ({ id })) }
         : messages
-          ? { content: [{ type: 'text', text: 'OK' }] }
-          : { choices: [{ message: { content: 'OK' } }] },
+          ? { content: [{ type: 'text', text: modelReply }] }
+          : { choices: [{ message: { content: modelReply } }] },
     ),
   )
 })
@@ -404,6 +405,40 @@ app.once('browser-window-created', (_, win) => {
       console.log(
         'PASS black window blocked, delayed frame recovered, tracks stopped and synthetic image paste',
       )
+      // A colloquial request goes through the text model, then the same folder executor.
+      const { dialog } = require('electron')
+      const originalDialog = dialog.showMessageBox
+      const originalPath = shell.openPath
+      const destinations = []
+      const prompts = []
+      try {
+        shell.openPath = async (path) => {
+          destinations.push(path)
+          return ''
+        }
+        dialog.showMessageBox = async (_, options) => {
+          prompts.push(options.detail)
+          return { response: prompts.length === 1 ? 0 : 1 }
+        }
+        const askFolder = () =>
+          run(
+            (shown) => window.byocursor.runTask('能把我放桌面图标的地方调出来吗？', shown),
+            messages,
+          )
+        modelReply = JSON.stringify({ action: 'folder', root: 'desktop' })
+        assert.match((await askFolder()).error, /已取消/)
+        assert.equal(destinations.length, 0)
+        assert.match((await askFolder()).message, /桌面文件夹/)
+        modelReply = JSON.stringify({ action: 'folder', root: 'desktop', child: '未提到的目录' })
+        assert.match((await askFolder()).error, /未返回受支持的动作/)
+        assert.deepEqual(prompts, ['桌面文件夹', '桌面文件夹'])
+        assert.deepEqual(destinations, [app.getPath('desktop')])
+        assert.equal(calls.length, 8)
+        console.log('PASS model folder selection, cancellation and invented name rejection')
+      } finally {
+        dialog.showMessageBox = originalDialog
+        shell.openPath = originalPath
+      }
       finish(0)
     } catch (error) {
       console.error('FAIL desktop check:', error.message)

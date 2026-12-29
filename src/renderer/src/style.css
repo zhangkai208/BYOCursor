@@ -212,7 +212,7 @@ textarea::placeholder {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
-  margin-top: 20px;
+  margin-top: 10px;
 }
 .examples button {
   border: 1px solid var(--line);
@@ -308,4 +308,18 @@ dialog::backdrop {
 }
 .center {
   grid-template-columns: minmax(0, 1fr);
+}
+.control {
+  flex-shrink: 0;
+}
+
+@media (max-width: 910px) {
+  .shell:not(.folded) .composer > div {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .shell:not(.folded) .model:first-child {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
 }

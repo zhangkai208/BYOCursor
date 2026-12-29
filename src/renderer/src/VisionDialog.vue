@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentPanel from './AgentPanel.vue'
 import { ref, computed } from 'vue'
 import {
   ScanLine,
@@ -26,6 +27,8 @@ const search = ref('')
 const filtered = computed(() =>
   choices.value.filter((w) => w.title.toLowerCase().includes(search.value.toLowerCase().trim())),
 )
+const agent = ref(false)
+const selected = ref<WindowChoice>()
 const frame = ref('')
 const title = ref('')
 const pending = ref<'list' | 'frame' | 'send' | null>(null)
@@ -36,6 +39,7 @@ const reply = ref<HTMLElement>()
 let capture: AbortController | undefined
 let version = 0
 function reset() {
+  selected.value = undefined
   capture?.abort()
   capture = undefined
   version++
@@ -43,7 +47,8 @@ function reset() {
   pending.value = null
   search.value = frame.value = title.value = answer.value = error.value = ''
 }
-function open(question: string) {
+function open(question: string, control = false) {
+  agent.value = control
   prompt.value = question.trim() || '请概括这个窗口的内容，并指出需要我注意的地方。'
   modal.value?.showModal()
   // The selected window button loses focus when its list is replaced by a spinner.
@@ -66,7 +71,7 @@ async function refresh() {
   }
 }
 function paste(event: ClipboardEvent) {
-  if (!desktop || frame.value || pending.value || !modal.value?.open) return
+  if (agent.value || !desktop || frame.value || pending.value || !modal.value?.open) return
   const file = event.clipboardData?.files[0]
   if (!file?.type.startsWith('image/')) return
   event.preventDefault()
@@ -152,22 +157,34 @@ function close() {
   >
     <div class="top">
       <div class="symbol"><ScanLine :size="19" /></div>
-      <h2 id="vision-title">{{ frame ? '检查截图与问题' : '选择一个窗口' }}</h2>
+      <h2 id="vision-title">
+        {{ selected ? 'AI 操控 · 逐步确认' : frame ? '检查截图与问题' : '选择一个窗口' }}
+      </h2>
       <button
         class="icon ml-auto"
         :disabled="pending === 'send'"
-        aria-label="关闭截图问答"
+        :aria-label="agent ? '停止并关闭' : '关闭截图问答'"
         @click="modal?.close()"
       >
         <X :size="18" />
       </button>
     </div>
-    <template v-if="!frame">
-      <p v-if="!desktop" class="offline">
-        请在 Windows 桌面版使用截图问答。网页预览不会读取本机窗口。
-      </p>
+    <AgentPanel
+      v-if="selected"
+      :choice="selected"
+      :profile="profile"
+      :goal="prompt"
+      @settings="settings"
+      @reset="refresh"
+      @close="modal?.close()"
+    />
+    <template v-else-if="!frame">
+      <p v-if="!desktop" class="offline">请在 Windows 桌面版选择窗口。网页预览不会读取本机窗口。</p>
       <template v-else>
-        <p class="hint">点选窗口，或按 Ctrl + V 粘贴截图。仅在本地预览，不会自动上传。</p>
+        <p v-if="agent" class="hint">
+          只读取选中的窗口。AI 每次可建议点击一个按钮，需你确认才执行。
+        </p>
+        <p v-else class="hint">点选窗口，或按 Ctrl + V 粘贴截图。仅在本地预览，不会自动上传。</p>
         <div class="toolbar">
           <label class="filter"
             ><Search :size="16" /><input
@@ -188,7 +205,12 @@ function close() {
           <p v-else-if="!filtered.length && !error">
             {{ search ? '没有匹配的窗口' : '请先打开一个应用，再刷新列表。' }}
           </p>
-          <button v-else v-for="item in filtered" :key="item.ticket" @click="preview(item)">
+          <button
+            v-else
+            v-for="item in filtered"
+            :key="item.ticket"
+            @click="agent ? (selected = item) : preview(item)"
+          >
             <Monitor :size="16" /><span class="truncate">{{ item.title }}</span
             ><ArrowUpRight class="ml-auto" :size="15" />
           </button>

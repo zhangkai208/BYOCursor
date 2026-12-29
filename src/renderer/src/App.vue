@@ -5,8 +5,8 @@ import {
   Bookmark,
   Check,
   ChevronDown,
-  Calculator,
-  FilePenLine,
+  Info,
+  MousePointerClick,
   History,
   PanelLeft,
   Plus,
@@ -14,7 +14,7 @@ import {
   ScanLine,
   ShieldCheck,
   SquarePen,
-  TableProperties,
+  CalendarDays,
 } from '@lucide/vue'
 import CursorArt from './CursorArt.vue'
 
@@ -23,21 +23,9 @@ import VisionDialog from './VisionDialog.vue'
 import type { ModelProfile } from '../../shared/types'
 
 const examples = [
-  {
-    title: '计算器运算',
-    icon: Calculator,
-    text: '请读出截图中计算器显示的数字。若能看到算式，请一并核对；看不清请直说，不要猜测。',
-  },
-  {
-    title: '记事本草稿',
-    icon: FilePenLine,
-    text: '请根据记事本截图，按「今日完成、问题、明日计划」整理一份工作日报草稿。',
-  },
-  {
-    title: '订单提取',
-    icon: TableProperties,
-    text: '请提取订单截图中的订单编号、客户名称、商品和数量，缺失的字段留空。',
-  },
+  { title: '查看版本', icon: Info, text: '打开关于页面，告诉我当前应用的版本号。' },
+  { title: '查看下个月', icon: CalendarDays, text: '把日历翻到下个月，告诉我第一天是星期几。' },
+  { title: '翻到下一页', icon: ArrowUpRight, text: '点击下一页，告诉我新页面的标题。' },
 ]
 const collapsed = ref(false)
 const input = ref<HTMLTextAreaElement>()
@@ -101,18 +89,18 @@ function onSaved(next: ModelProfile) {
       <div class="center">
         <div class="workspace">
           <CursorArt />
-          <h1>想了解哪个窗口？</h1>
+          <h1>想让 AI 帮你做什么？</h1>
           <div class="composer">
             <textarea
               ref="input"
               v-model="text"
               aria-label="任务描述"
               maxlength="3000"
-              placeholder="输入问题，然后选择窗口截图。也可以从下面的示例开始…"
+              placeholder="描述目标，例如：帮我翻到下一页，看看标题是什么…"
               @input="saved = false"
               @keydown.ctrl.enter.prevent="saveDraft"
             />
-            <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center justify-between gap-2">
               <button class="model mr-auto min-w-0" @click="settings?.open()">
                 <span class="dot" :class="{ configured: profile }"></span
                 ><span class="truncate">{{
@@ -130,11 +118,18 @@ function onSaved(next: ModelProfile) {
                   saved ? '已保存' : '保存草稿'
                 }}
               </button>
-              <button class="primary capture" @click="vision?.open(text)">
-                <ScanLine :size="16" />选择窗口
+              <button class="model capture" @click="vision?.open(text)">
+                <ScanLine :size="16" />截图问答</button
+              ><button
+                class="primary control"
+                :disabled="!text.trim()"
+                @click="vision?.open(text, true)"
+              >
+                <MousePointerClick :size="16" />AI 操控
               </button>
             </div>
           </div>
+          <div class="mt-5 text-xs text-gray-500">试试这些任务 · 请选择有对应按钮的窗口</div>
           <div class="examples">
             <button v-for="item in examples" :key="item.title" @click="compose(item.text)">
               <span><component :is="item.icon" :size="17" /></span>{{ item.title
@@ -143,7 +138,7 @@ function onSaved(next: ModelProfile) {
           </div>
         </div>
       </div>
-      <footer><ShieldCheck :size="15" />截图先在本地预览，确认后才会发送 · 不会操作电脑</footer>
+      <footer><ShieldCheck :size="15" />仅操作选定窗口 · AI 每次建议一个按钮，确认后才点击</footer>
     </main>
     <VisionDialog ref="vision" :profile="profile" @settings="settings?.open()" />
     <ModelSettings ref="settings" :current="profile" @saved="onSaved" />

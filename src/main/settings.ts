@@ -1,4 +1,6 @@
-import { endpoints, wireOptions } from '../shared/protocol'
+import { instruction, localCommand, parseIntent, type CommandResult } from '../shared/command'
+import { executeCommand } from './launch'
+import { endpoints, wireOptions, sameTarget } from '../shared/protocol'
 import { validQuestion } from './vision'
 import { bindAgent } from './agent'
 import { bindCapture } from './capture'
@@ -16,6 +18,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises'
 import { prepareProfile, publicProfile, type StoredProfile } from './profile'
 import type {
   ProfileInput,
+  ModelProfile,
   SaveResult,
   ProbeResult,
   VisionInput,
@@ -77,6 +80,42 @@ export function bindSettings(win: BrowserWindow) {
         const config = await connection(input, await read(), decrypt, kind === 'probe')
         if (kind === 'list') return { models: await listModels(config, signal) }
         return { message: await chat(config, signal) }
+      })
+    },
+  )
+  ipcMain.handle(
+    'task:run',
+    (event, input: string, shown: ModelProfile | null): Promise<CommandResult> => {
+      authorize(event)
+      return run<CommandResult>(45000, async (signal) => {
+        if (typeof input !== 'string' || !input.trim() || input.length > 3000)
+          return { error: '请填写任务。' }
+        const goal = input.trim()
+        const local = localCommand(goal)
+        if (local) return executeCommand(win, local, false, signal)
+        const saved = await read()
+        if (!saved || !shown)
+          return {
+            error:
+              '这句话需要模型理解。请先配置模型，或试试「打开微信」「在 B 站搜索 Vue3」「看看这个报错」。',
+          }
+        if (saved.model !== shown.model || !sameTarget(saved, shown))
+          return { error: '模型设置已更改，请重新打开设置核对。' }
+        const config = await connection(
+          {
+            ...wireOptions(saved),
+            baseUrl: saved.baseUrl,
+            model: saved.model,
+            apiKey: '',
+            keepKey: true,
+          },
+          saved,
+          decrypt,
+        )
+        signal.throwIfAborted()
+        const command = parseIntent(await chat(config, signal, instruction(goal)))
+        if (!command) return { error: '模型未返回受支持的动作，未执行。请换个说法。' }
+        return executeCommand(win, command, true, signal)
       })
     },
   )

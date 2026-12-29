@@ -1,3 +1,4 @@
+import type { CommandResult } from './command'
 import type { AgentError, Observation, Plan } from './agent'
 import type { WireOptions } from './protocol'
 export interface ModelProfile extends WireOptions {
@@ -24,6 +25,7 @@ export interface VisionInput extends WireOptions {
 }
 export type VisionResult = { error: string } | { answer: string }
 export interface DesktopBridge {
+  runTask(goal: string, shown: ModelProfile | null): Promise<CommandResult>
   startAgent(ticket: string): Promise<Observation | AgentError>
   planAgent(goal: string): Promise<Plan | AgentError>
   applyAgent(ticket: string): Promise<Observation | AgentError>

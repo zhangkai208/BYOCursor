@@ -1,7 +1,7 @@
 {
   "name": "byocursor",
   "productName": "BYOCursor",
-  "version": "0.1.0-alpha.2",
+  "version": "0.2.0-alpha.1",
   "private": true,
   "main": "out/main/index.js",
   "packageManager": "pnpm@11.18.0",

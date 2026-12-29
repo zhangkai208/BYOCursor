@@ -1,3 +1,4 @@
+import { bindSettings } from './settings'
 import { app, BrowserWindow, session } from 'electron'
 import { join } from 'node:path'
 
@@ -12,6 +13,7 @@ function createWindow() {
       contextIsolation: true, nodeIntegration: false, sandbox: true
     }
   })
+  bindSettings(win)
   win.removeMenu()
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
@@ -27,3 +29,4 @@ app.whenReady().then(() => {
   createWindow()
 })
 app.on('window-all-closed', () => app.quit())
+

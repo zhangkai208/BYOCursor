@@ -15,6 +15,7 @@
     "build": "pnpm check && node native/build.cjs && electron-vite build",
     "start": "electron .",
     "demo": "node tests/gallery.cjs",
+    "smoke:agent": "pnpm build && electron tests/agent.cjs",
     "smoke": "pnpm build && electron tests/desktop.cjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },

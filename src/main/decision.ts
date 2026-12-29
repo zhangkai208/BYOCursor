@@ -2,7 +2,7 @@ import { clickLimit, type Decision, type Observation } from '../shared/agent.ts'
 
 // A conservative guard, not a substitute for the user's review of the intended target.
 const risky =
-  /删除|清空|移除|卸载|发送|提交|转账|支付|付款|购买|下单|确认|确定|允许|授权|同意|登录|注销|退出|关闭|保存|安装|下载|发布|重置|格式化|运行|执行|上传|分享|delete|remove|erase|clear all|uninstall|send|submit|transfer|pay|buy|order|confirm|allow|authorize|accept|log[ -]?(in|out)|sign[ -]?(in|out)|exit|close|save|install|download|publish|reset|format|run|execute|upload|share|^ok$/i
+  /最小化|最大化|还原|缩小|放大|minimize|maximize|restore|删除|清空|移除|卸载|发送|提交|转账|支付|付款|购买|下单|确认|确定|允许|授权|同意|登录|注销|退出|关闭|保存|安装|下载|发布|重置|格式化|运行|执行|上传|分享|delete|remove|erase|clearall|uninstall|send|submit|transfer|pay|buy|order|confirm|allow|authorize|accept|log[ -]?(in|out)|sign[ -]?(in|out)|exit|close|save|install|download|publish|reset|format|run|execute|upload|share|^ok$/i
 export function permitted(label: string) {
   return (
     !!label.trim() &&

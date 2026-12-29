@@ -3,6 +3,7 @@ const { app, desktopCapturer, dialog } = require('electron')
 const { mkdtempSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
+const { spawnSync } = require('node:child_process')
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 const { createInterface } = require('node:readline')
@@ -48,7 +49,17 @@ setTimeout(() => {
   console.error('Agent test timed out')
   finish(1)
 }, 45000)
-async function check(win) {
+// Reuse the first button's key after the real window has changed. The helper must refuse it.
+function probe(handle, owner = '', key = '') {
+  const exe = join(__dirname, '..', 'out', 'controller', 'WindowAction.exe')
+  return spawnSync(exe, [handle, String(process.pid)], {
+    windowsHide: true,
+    encoding: 'utf8',
+    timeout: 5000,
+    input: [Buffer.from(title).toString('base64'), owner, key, ''].join('\n'),
+  })
+}
+async function check(win, handle) {
   await once(win.webContents, 'did-finish-load')
   const run = (fn, ...args) =>
     win.webContents.executeJavaScript(`(${fn})(...${JSON.stringify(args)})`)
@@ -57,6 +68,20 @@ async function check(win) {
       for (let i = 0; i < 250; i++) {
         const button = document.querySelector(s)
         if (button && !button.disabled) {
+          if (s === '.agent-panel .execute') {
+            const img = document.querySelector('.picture img')
+            await img.decode()
+            const rect = img.getBoundingClientRect()
+            const target = document.querySelector('.picture i').getBoundingClientRect()
+            const offset = (target.left - rect.left) / rect.width
+            const expected = document
+              .querySelector('.agent-panel section b')
+              .textContent.includes('星空展')
+              ? 0.53
+              : 0.07
+            if (Math.abs(offset - expected) > 0.06 || target.width < rect.width * 0.25)
+              throw Error('Misaligned highlight')
+          }
           button.click()
           return
         }
@@ -89,6 +114,10 @@ async function check(win) {
     input.value = value
     input.dispatchEvent(new Event('input'))
   }, goal)
+  const snapshot = JSON.parse(probe(handle).stdout)
+  const original = snapshot.buttons.find((b) => b.label === '星空展')
+  assert.ok(original)
+  assert.equal(probe(handle, 'unrelated-owner', original.key).status, 10)
   await click('.control')
   await click('.windows button')
   await click('.agent-panel .plan') // Cancel the first upload.
@@ -97,6 +126,7 @@ async function check(win) {
   await click('.agent-panel .plan')
   await click('.agent-panel .execute')
   assert.equal((await lines.next()).value, 'stars')
+  assert.equal(probe(handle, snapshot.owner, original.key).status, 12)
   await click('.agent-panel .plan')
   await click('.agent-panel .execute')
   assert.equal((await lines.next()).value, 'hours')
@@ -121,7 +151,7 @@ async function check(win) {
   assert.match(confirmations[6], /开放时间/)
   assert.ok((await run(() => window.byocursor.applyAgent('invalid'))).error)
   console.log(
-    'PASS isolated two-click task, cancelled send/click, fresh frames, history, completion and invalid ticket',
+    'PASS isolated two-click task, cancelled send/click, fresh frames, history, completion, target highlights, stale controls and invalid ticket',
   )
   finish(0)
 }
@@ -130,7 +160,7 @@ async function main() {
   assert.match(handle, /^\d+$/)
   desktopCapturer.getSources = async () => [{ id: `window:${handle}:0`, name: title }]
   app.once('browser-window-created', (_, win) =>
-    check(win).catch((error) => {
+    check(win, handle).catch((error) => {
       console.error(error)
       finish(1)
     }),

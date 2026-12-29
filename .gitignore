@@ -1,0 +1,15 @@
+node_modules/
+.pnpm-store/
+out/
+dist/
+release/
+work/
+.env*
+!.env.example
+*.local
+*.log
+*.tsbuildinfo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

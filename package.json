@@ -16,7 +16,8 @@
     "build": "pnpm check && electron-vite build && pnpm controller",
     "start": "electron .",
     "smoke": "pnpm build && electron tests/desktop.cjs",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "smoke:note": "pnpm build && electron tests/desktop.cjs --notepad"
   },
   "dependencies": {
     "@lucide/vue": "1.96.0",

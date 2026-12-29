@@ -12,6 +12,8 @@ app.setPath('sessionData', dir)
 delete process.env.ELECTRON_RENDERER_URL
 const fixture = 'byocursor-test-only'
 const calls = []
+const liveNote = process.argv.includes('--notepad')
+let noteTest = ''
 const ids = [
   'mock',
   'mock-vision',
@@ -28,6 +30,16 @@ const server = createServer((req, res) => {
     : req.headers.authorization === `Bearer ${fixture}` && !req.headers['x-api-key']
   calls.push([req.url, validAuth])
   req.resume()
+  if (noteTest === 'cancel') return
+  if (noteTest === 'write') {
+    const text = JSON.stringify({
+      action: 'write_note',
+      text: 'BYOCursor · 记事本执行验证\n这是一份本地模拟模型生成的草稿。\n已完成：新建标签页、写入中文。',
+    })
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ content: [{ type: 'text', text }] }))
+    return
+  }
   res.setHeader('Content-Type', 'application/json')
   res.end(
     JSON.stringify(
@@ -265,6 +277,8 @@ app.once('browser-window-created', (_, win) => {
           if (tracks.length === 2) setTimeout(() => draw('seagreen'), 140)
           return stream
         }
+        document.querySelector('.modes button:last-child').click()
+        await Promise.resolve()
         document.querySelector('button.capture').click()
         const pick = async () => (await waitFor('.vision .windows button')).click()
         const refresh = () => document.querySelector('.vision .toolbar button').click()
@@ -313,6 +327,53 @@ app.once('browser-window-created', (_, win) => {
       console.log(
         'PASS black window blocked, delayed frame recovered, tracks stopped and synthetic image paste',
       )
+      await run(async () => {
+        document.querySelector('dialog.vision').close()
+        document.querySelector('.modes button:first-child').click()
+        await Promise.resolve()
+        document.querySelector('.examples button').click()
+      })
+      win.focus()
+      const task = async (cancel) => {
+        const count = calls.length
+        await run(() => document.querySelector('.run-note').click())
+        if (cancel) {
+          for (let i = 0; i < 50 && calls.length === count; i++)
+            await new Promise((resolve) => setTimeout(resolve, 20))
+          assert.equal(calls.length, count + 1, 'expected request to mock server')
+          assert.ok(require('electron').globalShortcut.isRegistered('Control+Alt+F8'))
+          await run(() => document.querySelector('.stop-task').click())
+        }
+        const result = await run(async () => {
+          for (let i = 0; i < 500; i++) {
+            const status = document.querySelector('.task-info p')
+            if (status && !document.querySelector('.stop-task'))
+              return {
+                message: status.textContent,
+                steps: document.querySelectorAll('.task-info li').length,
+              }
+            await new Promise((resolve) => setTimeout(resolve, 40))
+          }
+          throw Error('Task timed out')
+        })
+        assert.ok(!require('electron').globalShortcut.isRegistered('Control+Alt+F8'))
+        return result
+      }
+      noteTest = 'cancel'
+      assert.match((await task(true)).message, /取消/)
+      noteTest = 'reject'
+      const rejected = await task(false)
+      assert.equal(rejected.steps, 1)
+      assert.match(rejected.message, /未操作电脑/)
+      console.log('PASS stop, shortcut cleanup and rejected model output before desktop action')
+      if (liveNote) {
+        noteTest = 'write'
+        const result = await task(false)
+        console.log(result)
+        assert.match(result.message, /已写入并核对/)
+        assert.equal(result.steps, 5)
+        console.log('PASS real Windows Notepad using loopback model only')
+      }
       finish(0)
     } catch (error) {
       console.error('FAIL desktop check:', error.message)

@@ -23,6 +23,9 @@ test('明确的中文任务直接生成指定浏览器和站点的动作', () =>
   assert.equal(localCommand('打开微信').app, 'wechat')
   assert.equal(localCommand('请帮我打开下载文件夹').app, 'downloads')
   assert.equal(localCommand('启动 Chrome').app, 'chrome')
+  assert.equal(localCommand('打开 Chrome 浏览器').app, 'chrome')
+  assert.equal(localCommand('打开谷歌浏览器并访问 github.com').url, 'https://github.com/')
+  assert.equal(localCommand('查找下载按钮'), undefined)
   assert.equal(
     localCommand('用 Edge 打开 https://example.org/hello').url,
     'https://example.org/hello',

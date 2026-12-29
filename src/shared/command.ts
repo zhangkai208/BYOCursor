@@ -90,6 +90,7 @@ export function address(command: Extract<Command, { action: 'web' | 'url' }>) {
 }
 // Only explicitly typed HTTPS URLs. An AI response cannot enter this branch.
 function directUrl(text: string): string | undefined {
+  if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]|$)/i.test(text)) text = 'https://' + text
   if (!/^https:\/\//i.test(text) || !safeString(text, 1800) || /[\s\\"<>]/.test(text)) return
   try {
     const url = new URL(text)
@@ -109,9 +110,11 @@ export function localCommand(input: string): Command | undefined {
     .replace(/[。！]$/, '')
     .trim()
   if (!text || text.length > 3000) return { action: 'unknown' }
-  const app = text.match(
-    /^(?:打开|开启|启动|运行)(?:一下)?\s*(微信|wechat|weixin|chrome|谷歌浏览器|edge|微软浏览器|下载(?:文件夹|目录))$/i,
-  )
+  const app = text
+    .replace(/(chrome|edge)\s*浏览器$/i, '$1')
+    .match(
+      /^(?:打开|开启|启动|运行)(?:一下)?\s*(微信|wechat|weixin|chrome|谷歌浏览器|edge|微软浏览器|下载(?:文件夹|目录))$/i,
+    )
   if (app) {
     const browser = browserFor(app[1])
     return {
@@ -123,7 +126,7 @@ export function localCommand(input: string): Command | undefined {
     /^(?:使用|用|通过|打开)?\s*(谷歌浏览器|chrome|edge|微软浏览器|默认浏览器|浏览器)\s*(?:浏览器)?[，,\s]*/i,
   )
   const browser = browserFor(prefix?.[1] ?? '')
-  const rest = text.slice(prefix?.[0].length ?? 0)
+  const rest = prefix ? text.slice(prefix[0].length).replace(/^并(?:且)?\s*/, '') : text
   const opened = rest.match(/^(?:打开|访问|进入|前往)(?:一下)?\s*(.+)$/i)?.[1]
   if (opened || /^https:\/\//i.test(rest)) {
     const value = opened ?? rest
@@ -137,6 +140,7 @@ export function localCommand(input: string): Command | undefined {
     /^(?:(?:打开|在|去|上|进入)?\s*(github|b\s*站|哔哩哔哩|bilibili|百度|必应|bing|baidu|google|谷歌)(?:\s*上)?[，,\s]*)?(?:搜索|搜|查找)(?:一下|一搜)?[：:\s]*(.*)$/i,
   )
   if (search) {
+    if (!search[1] && rest.startsWith('查找')) return
     const site = search[1] ? siteFor(search[1]) : 'bing'
     let query = search[2].trim()
     if (site === 'github') query = query.replace(/(?:相关的?|的)?开源项目$/, '').trim() || query

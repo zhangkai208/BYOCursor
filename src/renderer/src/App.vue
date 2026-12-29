@@ -81,7 +81,16 @@ function onSaved(next: ModelProfile) {
   error.value = ''
 }
 function keydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  if (
+    event.key !== 'Enter' ||
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.isComposing ||
+    event.keyCode === 229
+  )
+    return
   event.preventDefault()
   if (!event.repeat) void execute()
 }

@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
-import { ArrowUpRight, Bookmark, Check, ChevronDown, Calculator, FilePenLine, History, PanelLeft, Plus, Settings2, ShieldCheck, SquarePen, TableProperties, X } from '@lucide/vue'
+import { ref, nextTick, onMounted } from 'vue'
+import { ArrowUpRight, Bookmark, Check, ChevronDown, Calculator, FilePenLine, History, PanelLeft, Plus, Settings2, ShieldCheck, SquarePen, TableProperties } from '@lucide/vue'
 import CursorArt from './CursorArt.vue'
+
+import ModelSettings from './ModelSettings.vue'
+import type { ModelProfile } from '../../shared/types'
 
 const examples = [
   { title: '计算器运算', icon: Calculator, text: '打开 Windows 计算器，计算 128 × 36，核对并告诉我结果。' },
@@ -10,7 +13,13 @@ const examples = [
 ]
 const collapsed = ref(false)
 const input = ref<HTMLTextAreaElement>()
-const settings = ref<HTMLDialogElement>()
+const settings = ref<InstanceType<typeof ModelSettings>>()
+const profile = ref<ModelProfile | null>(null)
+const loadError = ref(false)
+onMounted(async () => {
+  try { profile.value = await window.byocursor.loadProfile() }
+  catch { loadError.value = true }
+})
 const text = ref('')
 const drafts = ref<string[]>([])
 const saved = ref(false)
@@ -39,7 +48,7 @@ function saveDraft() {
           <SquarePen :size="15"/><span class="truncate">{{ draft }}</span>
         </button>
       </div>
-      <button class="settings" @click="settings?.showModal()"><Settings2 :size="17"/>模型设置</button>
+      <button class="settings" @click="settings?.open()"><Settings2 :size="17"/>模型设置</button>
     </aside>
     <main>
       <header><button class="icon" :aria-label="collapsed ? '展开侧栏' : '收起侧栏'" @click="collapsed = !collapsed"><PanelLeft :size="17"/></button>
@@ -52,7 +61,7 @@ function saveDraft() {
           <div class="composer">
             <textarea ref="input" v-model="text" aria-label="任务描述" maxlength="3000" placeholder="描述你的任务，或从下方示例开始…" @input="saved = false" @keydown.ctrl.enter.prevent="saveDraft"/>
             <div class="flex items-center justify-between gap-3">
-              <button class="model" @click="settings?.showModal()"><span class="dot"></span><span class="truncate">配置模型</span><ChevronDown :size="14"/></button>
+              <button class="model" @click="settings?.open()"><span class="dot" :class="{ configured: profile }"></span><span class="truncate">{{ profile?.model ?? (loadError ? '读取设置失败' : '配置模型') }}</span><ChevronDown :size="14"/></button>
               <button class="primary" title="保存到本次会话 (Ctrl + Enter)" :disabled="!text.trim() || saved" @click="saveDraft">
                 <component :is="saved ? Check : Bookmark" :size="15"/>{{ saved ? '已保存' : '保存草稿' }}
               </button>
@@ -67,6 +76,7 @@ function saveDraft() {
       </div>
       <footer><ShieldCheck :size="15"/>草稿只在本次会话保留，不会截图或操作电脑</footer>
     </main>
-    <dialog ref="settings"><button class="icon" aria-label="关闭" @click="settings?.close()"><X :size="17"/></button>模型设置尚未接入</dialog>
+    <ModelSettings ref="settings" :current="profile" @saved="profile = $event; loadError = false"/>
   </div>
 </template>
+

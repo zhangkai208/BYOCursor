@@ -93,9 +93,8 @@ app.once('browser-window-created', (_, win) => {
           await Promise.resolve()
           return {
             invalidBlocked,
-            visibleSelect: [...dialog.querySelectorAll('select')].some(
-              (s) => s.getClientRects().length > 0,
-            ),
+            selectCount: dialog.querySelectorAll('select').length,
+            authCollapsed: !!dialog.querySelector('details:not([open]) select'),
             url: dialog.querySelector('input[type=url]').value,
             model: dialog.querySelector('#model-id').value,
             endpoint: dialog.querySelector('.endpoint bdi')?.textContent,
@@ -107,7 +106,8 @@ app.once('browser-window-created', (_, win) => {
       )
       assert.deepEqual(preview, {
         invalidBlocked: true,
-        visibleSelect: false,
+        selectCount: 1,
+        authCollapsed: true,
         url: baseUrl,
         model: 'mock-vision',
         endpoint: baseUrl + '/v1/messages',

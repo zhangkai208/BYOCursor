@@ -12,6 +12,7 @@ const presets = [
   { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
   { name: 'Ollama · 本机', url: 'http://127.0.0.1:11434/v1' }
 ]
+const desktop = Boolean(window.byocursor)
 const dialog = ref<HTMLDialogElement>()
 const selected = ref('')
 const base = ref('')
@@ -62,7 +63,7 @@ async function save() {
         <h2 id="model-title" class="text-xl font-semibold">模型设置</h2>
         <button type="button" aria-label="关闭" class="icon" :disabled="busy" @click="dialog?.close()"><X :size="18"/></button>
       </div>
-      <p>当前仅保存一套配置，不会发起网络请求。</p>
+      <p v-if="desktop">当前仅保存一套配置，不会发起网络请求。</p><p v-else>网页仅供预览，请在桌面版中配置和保存密钥。</p>
       <fieldset :disabled="busy">
         <label>模型服务<select v-model="selected" @change="base = selected; model = ''; changeBase()">
           <option v-for="p in presets" :key="p.name" :value="p.url">{{ p.name }}</option>
@@ -70,14 +71,14 @@ async function save() {
         <label>API Base URL<input v-model="base" required type="url" :readonly="!!selected" placeholder="https://example.com/v1" maxlength="2048" spellcheck="false" @input="changeBase"/></label>
         <p>远程服务仅支持 HTTPS，本机可用 HTTP。</p>
         <label>模型名称<input v-model="model" required maxlength="256" placeholder="填写服务商提供的模型 ID" spellcheck="false"/></label>
-        <label>API Key（可选）<input v-model="apiKey" type="password" maxlength="8192" :placeholder="keep ? '已加密保存，留空保留原 Key' : '输入 API Key'" autocomplete="off" :disabled="remove"/></label>
+        <label>API Key（可选）<input v-model="apiKey" type="password" maxlength="8192" :placeholder="keep ? '已加密保存，留空保留原 Key' : '输入 API Key'" autocomplete="off" :disabled="remove || !desktop"/></label>
         <label v-if="current?.hasKey && same && !apiKey" class="flex items-center gap-2"><input type="checkbox" v-model="remove"/>保存时移除已存的 Key</label>
         <p v-if="current?.hasKey && !same" class="notice">更换服务地址后将移除原 Key，不会自动迁移。</p>
-        <p v-else class="flex items-center gap-1"><LockKeyhole :size="13"/>Key 由 Windows 加密后保存在本机。</p>
+        <p v-else-if="desktop" class="flex items-center gap-1"><LockKeyhole :size="13"/>Key 由 Windows 加密后保存在本机。</p>
         <div v-if="error" role="alert" class="notice">{{ error }}</div>
         <div class="flex justify-end gap-2 mt-6">
           <button type="button" class="px-4" @click="dialog?.close()">取消</button>
-          <button class="primary" :disabled="!model.trim() || !base.trim()">{{ busy ? '正在保存…' : '保存设置' }}</button>
+          <button class="primary" :disabled="!desktop || !model.trim() || !base.trim()">{{ busy ? '正在保存…' : '保存设置' }}</button>
         </div>
       </fieldset>
     </form>

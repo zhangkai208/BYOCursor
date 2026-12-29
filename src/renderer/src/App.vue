@@ -17,6 +17,7 @@ const settings = ref<InstanceType<typeof ModelSettings>>()
 const profile = ref<ModelProfile | null>(null)
 const loadError = ref(false)
 onMounted(async () => {
+  if (!window.byocursor) return
   try { profile.value = await window.byocursor.loadProfile() }
   catch { loadError.value = true }
 })
@@ -79,4 +80,3 @@ function saveDraft() {
     <ModelSettings ref="settings" :current="profile" @saved="profile = $event; loadError = false"/>
   </div>
 </template>
-

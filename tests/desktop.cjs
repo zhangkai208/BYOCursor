@@ -57,6 +57,64 @@ app.once('browser-window-created', (_, win) => {
       assert.equal(await run(() => !!document.querySelector('button.control')), true)
       assert.equal(await run(() => window.byocursor.loadProfile()), null)
       console.log('PASS renderer, isolated preload and fresh profile')
+      // Keep app launches and URLs inside the test; no user installation or browser needed.
+      const { shell } = require('electron')
+      const cp = require('node:child_process')
+      const fs = require('node:fs/promises')
+      const { EventEmitter } = require('node:events')
+      const originals = [shell.openExternal, shell.openPath, cp.spawn, fs.stat]
+      const opened = []
+      try {
+        shell.openExternal = async (url) => {
+          opened.push(url)
+        }
+        shell.openPath = async (path) => {
+          opened.push(path)
+          return ''
+        }
+        fs.stat = async (path) => ({ isFile: () => path.endsWith('chrome.exe') })
+        cp.spawn = (file, args, options) => {
+          opened.push({ file, args, options })
+          const child = new EventEmitter()
+          child.unref = () => {}
+          queueMicrotask(() => child.emit('spawn'))
+          return child
+        }
+        const receipt = await run(async () => {
+          const input = document.querySelector('textarea[aria-label="任务描述"]')
+          input.value = '帮我用 Chrome 打开 GitHub 搜索 Electron 桌面应用相关的开源项目'
+          input.dispatchEvent(new Event('input'))
+          await Promise.resolve()
+          for (const init of [{ isComposing: true }, { shiftKey: true }, {}])
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...init }))
+          for (let i = 0; i < 100; i++) {
+            if (document.querySelector('.result'))
+              return document.querySelector('.result').textContent
+            await new Promise((resolve) => setTimeout(resolve, 15))
+          }
+        })
+        assert.match(receipt, /Chrome → GitHub/)
+        assert.equal(opened.length, 1)
+        assert.match(opened[0].file, /Google\\Chrome\\Application\\chrome.exe$/i)
+        assert.equal(opened[0].options.shell, false)
+        assert.equal(opened[0].args.length, 1)
+        const target = new URL(opened[0].args[0])
+        assert.equal(target.host, 'github.com')
+        assert.equal(target.searchParams.get('q'), 'Electron 桌面应用')
+        await run(() => window.byocursor.runTask('打开下载文件夹', null))
+        await run(() => window.byocursor.runTask('在 B 站搜索 Vue3 教程', null))
+        const failed = await run(() => window.byocursor.runTask('启动 Edge', null))
+        assert.match(failed.error, /未在常用安装目录找到/)
+        assert.equal(opened.length, 3)
+        assert.equal(opened[1], app.getPath('downloads'))
+        assert.equal(new URL(opened[2]).searchParams.get('keyword'), 'Vue3 教程')
+        assert.equal(calls.length, 0)
+        console.log(
+          'PASS unified input, Chrome arguments, default browser, downloads, missing app and zero model calls',
+        )
+      } finally {
+        ;[shell.openExternal, shell.openPath, cp.spawn, fs.stat] = originals
+      }
       const form = {
         model: 'mock',
         baseUrl: `http://127.0.0.1:${server.address().port}/v1`,

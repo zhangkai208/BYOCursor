@@ -18,11 +18,22 @@ export function normalizeBase(input: string): string {
   return url.href.replace(/\/+$/, '')
 }
 
-export async function prepareProfile(input: ProfileInput, previous: StoredProfile | null,
-  encrypt: (key: string) => Promise<Buffer>): Promise<StoredProfile> {
-  if (!input || typeof input.baseUrl !== 'string' || typeof input.model !== 'string' ||
-    typeof input.apiKey !== 'string' || typeof input.keepKey !== 'boolean' ||
-    !input.model.trim() || input.model.length > 256 || input.apiKey.length > 8192 || input.baseUrl.length > 2048) {
+export async function prepareProfile(
+  input: ProfileInput,
+  previous: StoredProfile | null,
+  encrypt: (key: string) => Promise<Buffer>,
+): Promise<StoredProfile> {
+  if (
+    !input ||
+    typeof input.baseUrl !== 'string' ||
+    typeof input.model !== 'string' ||
+    typeof input.apiKey !== 'string' ||
+    typeof input.keepKey !== 'boolean' ||
+    !input.model.trim() ||
+    input.model.length > 256 ||
+    input.apiKey.length > 8192 ||
+    input.baseUrl.length > 2048
+  ) {
     throw Error('invalid model config')
   }
   const baseUrl = normalizeBase(input.baseUrl)
@@ -30,6 +41,7 @@ export async function prepareProfile(input: ProfileInput, previous: StoredProfil
   const result: StoredProfile = { baseUrl, model }
   const key = input.apiKey.trim()
   if (key) result.encryptedKey = (await encrypt(key)).toString('base64')
-  else if (input.keepKey && previous?.baseUrl === baseUrl) result.encryptedKey = previous.encryptedKey
+  else if (input.keepKey && previous?.baseUrl === baseUrl)
+    result.encryptedKey = previous.encryptedKey
   return result
 }

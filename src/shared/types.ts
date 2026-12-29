@@ -16,5 +16,7 @@ export interface DesktopBridge {
 }
 
 declare global {
-  interface Window { byocursor: DesktopBridge }
+  interface Window {
+    byocursor: DesktopBridge
+  }
 }

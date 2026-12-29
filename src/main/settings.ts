@@ -19,7 +19,7 @@ export function bindSettings(win: BrowserWindow) {
       throw Error('无法读取本地模型设置')
     }
   }
-  ipcMain.handle('profile:load', async event => {
+  ipcMain.handle('profile:load', async (event) => {
     authorize(event)
     const profile = await read()
     return profile ? publicProfile(profile) : null
@@ -30,7 +30,9 @@ export function bindSettings(win: BrowserWindow) {
     if (saving) return { error: '正在保存，请稍后重试。' }
     saving = true
     try {
-      const record = await prepareProfile(input, await read(), key => safeStorage.encryptStringAsync(key))
+      const record = await prepareProfile(input, await read(), (key) =>
+        safeStorage.encryptStringAsync(key),
+      )
       await writeFile(path + '.tmp', JSON.stringify(record), { mode: 0o600 })
       await rename(path + '.tmp', path)
       return { profile: publicProfile(record) }

@@ -3,6 +3,6 @@ import type { DesktopBridge } from '../shared/types'
 
 const api: DesktopBridge = {
   loadProfile: () => ipcRenderer.invoke('profile:load'),
-  saveProfile: profile => ipcRenderer.invoke('profile:save', profile)
+  saveProfile: (profile) => ipcRenderer.invoke('profile:save', profile),
 }
 contextBridge.exposeInMainWorld('byocursor', api)

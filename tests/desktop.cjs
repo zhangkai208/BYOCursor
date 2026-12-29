@@ -13,14 +13,22 @@ delete process.env.ELECTRON_RENDERER_URL
 const fixture = 'byocursor-test-only'
 const calls = []
 const server = createServer((req, res) => {
-  calls.push([req.url, req.headers.authorization === `Bearer ${fixture}`])
+  const messages = req.url.startsWith('/api/anthropic/')
+  const validAuth = messages
+    ? req.headers['x-api-key'] === fixture &&
+      !req.headers.authorization &&
+      !!req.headers['anthropic-version']
+    : req.headers.authorization === `Bearer ${fixture}` && !req.headers['x-api-key']
+  calls.push([req.url, validAuth])
   req.resume()
   res.setHeader('Content-Type', 'application/json')
   res.end(
     JSON.stringify(
-      req.url === '/v1/models'
+      req.url.endsWith('/v1/models')
         ? { data: [{ id: 'mock' }] }
-        : { choices: [{ message: { content: 'OK' } }] },
+        : messages
+          ? { content: [{ type: 'text', text: 'OK' }] }
+          : { choices: [{ message: { content: 'OK' } }] },
     ),
   )
 })
@@ -63,6 +71,75 @@ app.once('browser-window-created', (_, win) => {
         ['/v1/chat/completions', true],
       ])
       console.log('PASS decryption, model list and text probe on loopback')
+      const baseUrl = new URL('/api/anthropic', form.baseUrl).href
+      const preview = await run(
+        async (url, key) => {
+          document.querySelector('button.model').click()
+          const dialog = document.querySelector('#model-title').closest('dialog')
+          const fill = (selector, value) => {
+            const input = dialog.querySelector(selector)
+            input.value = value
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+          fill('input[type=url]', 'http://example.org')
+          await Promise.resolve()
+          const invalidBlocked =
+            !dialog.querySelector('.endpoint') && dialog.querySelector('button.primary').disabled
+          fill('input[type=url]', url)
+          fill('#model-id', 'mock-vision')
+          fill('input[type=password]', key)
+          const buttons = [...dialog.querySelectorAll('.protocol button')]
+          buttons.find((b) => b.textContent.trim() === 'Messages').click()
+          await Promise.resolve()
+          return {
+            invalidBlocked,
+            visibleSelect: [...dialog.querySelectorAll('select')].some(
+              (s) => s.getClientRects().length > 0,
+            ),
+            url: dialog.querySelector('input[type=url]').value,
+            model: dialog.querySelector('#model-id').value,
+            endpoint: dialog.querySelector('.endpoint bdi')?.textContent,
+            auth: dialog.querySelector('details select').value,
+          }
+        },
+        baseUrl,
+        fixture,
+      )
+      assert.deepEqual(preview, {
+        invalidBlocked: true,
+        visibleSelect: false,
+        url: baseUrl,
+        model: 'mock-vision',
+        endpoint: baseUrl + '/v1/messages',
+        auth: 'x-api-key',
+      })
+      await run(
+        () =>
+          new Promise((resolve) => {
+            const dialog = document.querySelector('#model-title').closest('dialog')
+            dialog.addEventListener('close', () => resolve(true), { once: true })
+            dialog.querySelector('button.primary').click()
+          }),
+      )
+      const messages = await run(() => window.byocursor.loadProfile())
+      assert.deepEqual(messages, {
+        baseUrl,
+        model: 'mock-vision',
+        protocol: 'messages',
+        auth: 'x-api-key',
+        hasKey: true,
+      })
+      assert.equal(calls.length, 2, 'editing and saving should not contact the server')
+      const data = { ...messages, apiKey: '', keepKey: true }
+      assert.deepEqual(await run(probe, 'list', data), { models: ['mock'] })
+      assert.ok((await run(probe, 'probe', data)).message)
+      assert.deepEqual(calls.slice(2), [
+        ['/api/anthropic/v1/models', true],
+        ['/api/anthropic/v1/messages', true],
+      ])
+      console.log(
+        'PASS manual protocol selection, URL preview, Messages save and loopback requests',
+      )
       finish(0)
     } catch (error) {
       console.error('FAIL desktop check:', error.message)

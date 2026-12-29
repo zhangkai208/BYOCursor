@@ -9,10 +9,11 @@
     "node": ">=22.20.0"
   },
   "scripts": {
+    "controller": "node native/build.cjs",
     "setup": "install-electron",
-    "dev": "electron-vite dev",
+    "dev": "pnpm controller && electron-vite dev",
     "check": "vue-tsc --noEmit",
-    "build": "pnpm check && electron-vite build",
+    "build": "pnpm check && electron-vite build && pnpm controller",
     "start": "electron .",
     "smoke": "pnpm build && electron tests/desktop.cjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"

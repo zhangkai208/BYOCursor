@@ -1,3 +1,4 @@
+import type { AgentError, Observation, Plan } from './agent'
 import type { WireOptions } from './protocol'
 export interface ModelProfile extends WireOptions {
   baseUrl: string
@@ -23,6 +24,10 @@ export interface VisionInput extends WireOptions {
 }
 export type VisionResult = { error: string } | { answer: string }
 export interface DesktopBridge {
+  startAgent(ticket: string): Promise<Observation | AgentError>
+  planAgent(goal: string): Promise<Plan | AgentError>
+  applyAgent(ticket: string): Promise<Observation | AgentError>
+  stopAgent(): Promise<void>
   askImage(input: VisionInput): Promise<VisionResult>
   listWindows(): Promise<WindowChoice[]>
   armWindow(ticket: string): Promise<boolean>

@@ -1,5 +1,6 @@
 import { endpoints, wireOptions } from '../shared/protocol'
 import { validQuestion } from './vision'
+import { bindAgent } from './agent'
 import { bindCapture } from './capture'
 import { connection, listModels, chat, messageFor } from './provider'
 import {
@@ -28,7 +29,7 @@ export function bindSettings(win: BrowserWindow) {
       throw Error('Unauthorized frame')
     }
   }
-  bindCapture(win, authorize)
+  const select = bindCapture(win, authorize)
   async function read(): Promise<StoredProfile | null> {
     try {
       return JSON.parse(await readFile(path, 'utf8'))
@@ -44,6 +45,7 @@ export function bindSettings(win: BrowserWindow) {
   })
   const decrypt = async (cipher: string) =>
     (await safeStorage.decryptStringAsync(Buffer.from(cipher, 'base64'))).result
+  bindAgent(win, authorize, select, read, decrypt)
   let active: AbortController | null = null
   async function run<T>(timeout: number, job: (signal: AbortSignal) => Promise<T>) {
     if (active) return { error: '请先结束当前请求。' }

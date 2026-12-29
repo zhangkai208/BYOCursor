@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopBridge } from '../shared/types'
 
 const api: DesktopBridge = {
+  startAgent: (ticket) => ipcRenderer.invoke('agent:start', ticket),
+  planAgent: (goal) => ipcRenderer.invoke('agent:plan', goal),
+  applyAgent: (ticket) => ipcRenderer.invoke('agent:apply', ticket),
+  stopAgent: () => ipcRenderer.invoke('agent:stop'),
   askImage: (input) => ipcRenderer.invoke('model:vision', input),
   listWindows: () => ipcRenderer.invoke('window:list'),
   armWindow: (ticket) => ipcRenderer.invoke('window:arm', ticket),

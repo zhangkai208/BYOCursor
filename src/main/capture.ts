@@ -57,4 +57,10 @@ export function bindCapture(win: BrowserWindow, authorize: (event: IpcMainInvoke
       reply(null)
     }
   })
+  return async (ticket: string) => {
+    if (!tickets.arm(ticket)) return
+    const selected = tickets.take()
+    if (!selected || !resolveWindow(await sources(), selected)) return
+    return selected
+  }
 }

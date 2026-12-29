@@ -1,0 +1,77 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { oneFrame, fitFrame } from '../src/renderer/src/frame.ts'
+
+function media(audio = false) {
+  let stopped = 0
+  const video = {
+    stop() {
+      stopped++
+    },
+  }
+  const mic = {
+    stop() {
+      stopped++
+    },
+  }
+  return {
+    getVideoTracks: () => [video],
+    getAudioTracks: () => (audio ? [mic] : []),
+    getTracks: () => (audio ? [mic, video] : [video]),
+    count: () => stopped,
+  }
+}
+test('横竖屏等比压缩、小窗口不放大、拒绝空帧', () => {
+  assert.deepEqual(fitFrame(3840, 2160), { width: 1440, height: 810 })
+  assert.deepEqual(fitFrame(1080, 1920), { width: 810, height: 1440 })
+  assert.deepEqual(fitFrame(800, 600), { width: 800, height: 600 })
+  assert.throws(() => fitFrame(0, 800))
+})
+test('截图成功、编码异常和意外音频都立即关闭所有轨道', async () => {
+  const good = media(),
+    bad = media(),
+    mic = media(true)
+  assert.equal(
+    await oneFrame(
+      async () => good,
+      async () => 'frame',
+    ),
+    'frame',
+  )
+  await assert.rejects(
+    oneFrame(
+      async () => bad,
+      async () => {
+        throw Error('encode failed')
+      },
+    ),
+    /encode failed/,
+  )
+  await assert.rejects(
+    oneFrame(
+      async () => mic,
+      async () => assert.fail(),
+    ),
+    /invalid source/,
+  )
+  assert.deepEqual([good.count(), bad.count(), mic.count()], [1, 1, 2])
+})
+test('超时后关闭迟到的视频流，不再读取画面', async () => {
+  const source = media()
+  const { promise, resolve } = Promise.withResolvers()
+  let read = false
+  await assert.rejects(
+    oneFrame(
+      () => promise,
+      async () => {
+        read = true
+      },
+      5,
+    ),
+    /timeout/,
+  )
+  resolve(source)
+  await new Promise(setImmediate)
+  assert.equal(source.count(), 1)
+  assert.equal(read, false)
+})

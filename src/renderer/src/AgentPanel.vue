@@ -35,12 +35,13 @@ onBeforeUnmount(() => {
   disposed = true
   void window.byocursor.stopAgent()
 })
-async function step(kind: 'start' | 'plan' | 'click') {
+async function step(kind: 'start' | 'preview' | 'plan' | 'click') {
   if (pending.value || ended.value) return
   pending.value = {
-    start: '正在读取所选窗口…',
+    start: '正在读取所选窗口的按钮…',
+    preview: '正在本地截取所选窗口…',
     plan: 'AI 正在判断下一步…',
-    click: '正在核对按钮并获取新画面…',
+    click: '正在核对按钮并更新窗口信息…',
   }[kind]
   error.value = ''
   const ticket = plan.value?.ticket
@@ -49,16 +50,20 @@ async function step(kind: 'start' | 'plan' | 'click') {
     const result =
       kind === 'start'
         ? await window.byocursor.startAgent(props.choice.ticket)
-        : kind === 'plan'
-          ? await window.byocursor.planAgent(props.goal)
-          : await window.byocursor.applyAgent(ticket!)
+        : kind === 'preview'
+          ? await window.byocursor.previewAgent()
+          : kind === 'plan'
+            ? await window.byocursor.planAgent(props.goal)
+            : await window.byocursor.applyAgent(ticket!)
     if (disposed) return
     if ('error' in result) {
       error.value = result.error
       ended.value = !!result.ended || kind === 'start'
     } else if ('decision' in result) {
       plan.value = result
-      ended.value = result.decision.action !== 'click'
+      ended.value =
+        result.decision.action === 'done' ||
+        (result.decision.action === 'stop' && !!frame.value?.image)
     } else frame.value = result
   } catch {
     error.value = '任务中断。请检查目标窗口，不会自动重试。'
@@ -76,23 +81,34 @@ async function step(kind: 'start' | 'plan' | 'click') {
     </div>
     <p class="goal">{{ goal }}</p>
     <template v-if="frame">
-      <button class="picture" title="放大核对窗口" @click="zoom?.showModal()">
-        <span class="canvas"
-          ><img :src="frame.image" alt="选中窗口的本地截图" /><i
-            v-if="highlight"
-            :style="highlight"
-          ></i
-        ></span>
-      </button>
-      <dialog ref="zoom" class="large" @click="zoom?.close()">
-        <button @click="zoom?.close()">返回预览</button>
-        <span class="canvas"
-          ><img :src="frame.image" alt="放大核对点击位置" /><i
-            v-if="highlight"
-            :style="highlight"
-          ></i
-        ></span>
-      </dialog>
+      <div v-if="!frame.image" class="mode">
+        <div>
+          <b>控件模式 · 不截图</b>
+          <p>仅识别可点击按钮，不能读取正文。需要查看画面时可切换，后续将保留截图模式。</p>
+        </div>
+        <button v-if="!pending && !ended" class="sub preview" @click="step('preview')">
+          切换到截图模式
+        </button>
+      </div>
+      <template v-else>
+        <button class="picture" title="放大核对窗口" @click="zoom?.showModal()">
+          <span class="canvas"
+            ><img :src="frame.image" alt="选中窗口的本地截图" /><i
+              v-if="highlight"
+              :style="highlight"
+            ></i
+          ></span>
+        </button>
+        <dialog ref="zoom" class="large" @click="zoom?.close()">
+          <button @click="zoom?.close()">返回预览</button>
+          <span class="canvas"
+            ><img :src="frame.image" alt="放大核对点击位置" /><i
+              v-if="highlight"
+              :style="highlight"
+            ></i
+          ></span>
+        </dialog>
+      </template>
       <div v-if="frame.history.length" class="trail">已调用：{{ frame.history.join(' → ') }}</div>
       <section v-if="plan" aria-live="polite">
         <b>{{
@@ -105,21 +121,31 @@ async function step(kind: 'start' | 'plan' | 'click') {
         <p>{{ plan.decision.reason }}</p>
       </section>
       <template v-if="!ended && !pending && !target">
-        <details v-if="frame.buttons.length">
+        <details v-if="frame.buttons.length" :open="!frame.image">
           <summary>可选按钮 · {{ frame.buttons.length }} 个（查看将发送的名称和位置）</summary>
           <div v-for="b in frame.buttons" :key="b.id">
             {{ b.id }}. {{ b.label }} · 中心位置 {{ Math.round((b.x + b.width / 2) * 100) }}%,
             {{ Math.round((b.y + b.height / 2) * 100) }}%
           </div>
         </details>
-        <p v-else class="info">没有可调用的按钮。AI 只能检查画面并给出结论。</p>
-        <p v-if="profile" class="info">
-          <ShieldCheck :size="14" /> 将发送当前画面、目标、按钮和点击记录至
-          <bdi>{{ endpoints(profile.baseUrl, profile).generate }}</bdi> · {{ profile.model }}
+        <p v-else class="info">
+          没有可调用的按钮。{{
+            frame.image ? 'AI 只能检查画面并给出结论。' : '需要核对结果时，请切换到截图模式。'
+          }}
         </p>
-        <p v-else class="info">配置支持图片输入的模型后，才能判断下一步。</p>
+        <p v-if="profile" class="info">
+          <ShieldCheck :size="14" /> 确认后发送{{
+            frame.image ? '当前画面、' : ''
+          }}目标、按钮和点击记录至 <bdi>{{ endpoints(profile.baseUrl, profile).generate }}</bdi> ·
+          {{ profile.model }}
+        </p>
+        <p v-else class="info">请先配置{{ frame.image ? '支持图片输入的' : '' }}模型。</p>
       </template>
-      <p v-if="target" class="info">请核对高亮区域。确认后仅点击一次，再在本地截取新画面。</p>
+      <p v-if="target" class="info">
+        {{
+          frame.image ? '请核对高亮区域。' : '请在原窗口核对按钮的名称和用途。'
+        }}确认后仅点击一次。
+      </p>
     </template>
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="row actions">
@@ -133,7 +159,14 @@ async function step(kind: 'start' | 'plan' | 'click') {
       </button>
       <template v-else-if="frame">
         <button class="sub ml-auto" @click="emit('settings')">模型设置</button>
-        <button class="primary plan" :disabled="!profile" @click="step('plan')">
+        <button
+          class="primary plan"
+          :disabled="
+            !profile ||
+            (!frame.image && (!frame.buttons.length || plan?.decision.action === 'stop'))
+          "
+          @click="step('plan')"
+        >
           <ScanEye :size="16" />{{ frame.history.length ? '让 AI 核对结果' : '让 AI 判断下一步' }}
         </button>
       </template>
@@ -151,6 +184,24 @@ async function step(kind: 'start' | 'plan' | 'click') {
   align-items: center;
   gap: 10px;
   justify-content: space-between;
+}
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #f4f5f9;
+  border-radius: 12px;
+  padding: 14px;
+}
+.mode p {
+  font-size: 12px;
+  color: #606580;
+  margin-top: 4px;
+}
+.mode button {
+  background: white;
+  flex: none;
+  margin-left: auto;
 }
 .meta {
   margin: 16px 0 6px;

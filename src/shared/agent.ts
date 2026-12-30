@@ -10,7 +10,7 @@ export type ButtonTarget = {
 }
 export type Observation = {
   title: string
-  image: string
+  image: string | null
   buttons: ButtonTarget[]
   history: string[]
 }

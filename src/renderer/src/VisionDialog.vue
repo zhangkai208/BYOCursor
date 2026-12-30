@@ -182,7 +182,7 @@ function close() {
       <p v-if="!desktop" class="offline">请在 Windows 桌面版选择窗口。网页预览不会读取本机窗口。</p>
       <template v-else>
         <p v-if="agent" class="hint">
-          只读取选中的窗口。AI 每次可建议点击一个按钮，需你确认才执行。
+          先读取所选窗口的按钮，不截图。AI 建议的每次点击都需要你确认。
         </p>
         <p v-else class="hint">点选窗口，或按 Ctrl + V 粘贴截图。仅在本地预览，不会自动上传。</p>
         <div class="toolbar">

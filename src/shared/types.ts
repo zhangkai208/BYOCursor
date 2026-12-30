@@ -28,6 +28,7 @@ export interface DesktopBridge {
   onTaskProgress(listener: (status: string) => void): () => void
   runTask(goal: string, shown: ModelProfile | null): Promise<CommandResult>
   startAgent(ticket: string): Promise<Observation | AgentError>
+  previewAgent(): Promise<Observation | AgentError>
   planAgent(goal: string): Promise<Plan | AgentError>
   applyAgent(ticket: string): Promise<Observation | AgentError>
   stopAgent(): Promise<void>

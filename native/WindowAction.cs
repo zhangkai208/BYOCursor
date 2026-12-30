@@ -81,14 +81,14 @@ internal static class WindowAction
         }
     }
 
-    // Bind the preview to the actual control and its pixels, not just the displayed name.
+    // Bind the control identity and geometry in both modes. Only the visual mode reads pixels.
     static string Key(AutomationElement button, string label, Rectangle rect, Bitmap bitmap)
     {
-        using (var part = bitmap.Clone(rect, PixelFormat.Format24bppRgb))
+        using (var part = bitmap == null ? null : bitmap.Clone(rect, PixelFormat.Format24bppRgb))
         using (var stream = new MemoryStream())
         using (var hash = SHA256.Create())
         {
-            part.Save(stream, ImageFormat.Bmp);
+            if (part != null) part.Save(stream, ImageFormat.Bmp);
             var meta = Encoding.UTF8.GetBytes(string.Join(":", button.GetRuntimeId()) + "|" + rect + "|" + label);
             stream.Write(meta, 0, meta.Length);
             stream.Position = 0;
@@ -96,7 +96,7 @@ internal static class WindowAction
         }
     }
 
-    static int Run(IntPtr h, int excluded, string title, string expected, string requested)
+    static int Run(IntPtr h, int excluded, string title, string expected, string requested, bool visual)
     {
         string owner = Identity(h, excluded, title);
         if (expected != "" && owner != expected) return 10;
@@ -106,13 +106,15 @@ internal static class WindowAction
         var origin = new Point();
         if (!GetClientRect(h, out area) || !ClientToScreen(h, ref origin)) return 10;
         var client = new Rectangle(origin.X, origin.Y, area.Right, area.Bottom);
-        using (var bitmap = new Bitmap(window.Width, window.Height, PixelFormat.Format24bppRgb))
+        using (var bitmap = visual ? new Bitmap(window.Width, window.Height, PixelFormat.Format24bppRgb) : null)
         {
-            if (!Capture(h, bitmap)) return 11;
+            if (visual && !Capture(h, bitmap)) return 11;
             var root = AutomationElement.FromHandle(h);
             var matches = root.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
             var buttons = new List<object>();
+            // Without a pixel preview, require the entire observed button set to remain stable.
+            var keys = new List<string>();
             InvokePattern candidate = null;
             foreach (AutomationElement button in matches)
             {
@@ -128,6 +130,7 @@ internal static class WindowAction
                 if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out action)) continue;
                 rect.Offset(-window.Left, -window.Top);
                 var key = Key(button, name, rect, bitmap);
+                keys.Add(key);
                 if (key == requested)
                 {
                     if (candidate != null) return 12;
@@ -137,14 +140,24 @@ internal static class WindowAction
                     width = (double)rect.Width / window.Width, height = (double)rect.Height / window.Height });
             }
             if (Identity(h, excluded, title) != owner || Bounds(h) != window) return 10;
+            string state = "";
+            if (!visual)
+            {
+                using (var hash = SHA256.Create())
+                {
+                    var layout = window.Size + "|" + string.Join("|", keys);
+                    state = Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(layout)));
+                }
+            }
             if (requested != "")
             {
+                if (!visual && Console.ReadLine() != state) return 12;
                 if (candidate == null) return 12;
                 candidate.Invoke();
                 return 0;
             }
             var json = new JavaScriptSerializer { MaxJsonLength = 5000000 };
-            Console.Write(json.Serialize(new { owner, image = Jpeg(bitmap), buttons }));
+            Console.Write(json.Serialize(new { owner, state, image = visual ? Jpeg(bitmap) : null, buttons }));
             return 0;
         }
     }
@@ -159,7 +172,8 @@ internal static class WindowAction
             string title = Encoding.UTF8.GetString(Convert.FromBase64String(Console.ReadLine()));
             string owner = Console.ReadLine(), key = Console.ReadLine();
             if (owner == null || key == null) return 10;
-            return Run(new IntPtr(long.Parse(args[0])), int.Parse(args[1]), title, owner, key);
+            if (args.Length != 3 || (args[2] != "ui" && args[2] != "visual")) return 10;
+            return Run(new IntPtr(long.Parse(args[0])), int.Parse(args[1]), title, owner, key, args[2] == "visual");
         }
         catch { return 10; }
     }

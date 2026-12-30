@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
     let body = ''
     for await (const part of req) body += part
     const content = JSON.parse(body).messages[0].content
-    if (typeof content === 'string') {
+    if (typeof content === 'string' && !content.includes('你是 Windows 操控助手')) {
       assert.ok(content.includes(goal))
       res.end(
         JSON.stringify({
@@ -31,15 +31,20 @@ const server = createServer(async (req, res) => {
       )
       return
     }
-    const [text, photo] = content
-    const prompt = text.text
+    const visual = Array.isArray(content)
+    const prompt = visual ? content[0].text : content
+    const image = visual ? content[1].image_url.url : null
     assert.ok(prompt.includes(goal))
-    assert.match(photo.image_url.url, /^data:image\/jpeg;base64,\/9j\//)
+    if (visual) assert.match(image, /^data:image\/jpeg;base64,\/9j\//)
+    else {
+      assert.match(prompt, /看不到画面/)
+      assert.ok(!prompt.includes('base64'))
+    }
     assert.equal(prompt.includes('key"'), false)
     const fields = JSON.parse(prompt.slice(prompt.lastIndexOf('：') + 1))
     const next =
       fields.find((b) => b.label === '星空展') || fields.find((b) => b.label === '开放时间')
-    seen.push({ image: photo.image_url.url, prompt })
+    seen.push({ image, prompt })
     const reply = next
       ? { action: 'click', id: next.id, reason: '查看' + next.label }
       : { action: 'done', reason: '19:00 关门' }
@@ -60,13 +65,13 @@ setTimeout(() => {
   finish(1)
 }, 45000)
 // Reuse the first button's key after the real window has changed. The helper must refuse it.
-function probe(handle, owner = '', key = '') {
+function probe(handle, owner = '', key = '', mode = 'visual', state = '') {
   const exe = join(__dirname, '..', 'out', 'controller', 'WindowAction.exe')
-  return spawnSync(exe, [handle, String(process.pid)], {
+  return spawnSync(exe, [handle, String(process.pid), mode], {
     windowsHide: true,
     encoding: 'utf8',
     timeout: 5000,
-    input: [Buffer.from(title).toString('base64'), owner, key, ''].join('\n'),
+    input: [Buffer.from(title).toString('base64'), owner, key, state, ''].join('\n'),
   })
 }
 async function check(win, handle) {
@@ -78,7 +83,7 @@ async function check(win, handle) {
       for (let i = 0; i < 250; i++) {
         const button = document.querySelector(s)
         if (button && !button.disabled) {
-          if (s === '.agent-panel .execute') {
+          if (s === '.agent-panel .execute' && document.querySelector('.picture img')) {
             const img = document.querySelector('.picture img')
             await img.decode()
             const rect = img.getBoundingClientRect()
@@ -125,18 +130,26 @@ async function check(win, handle) {
     input.dispatchEvent(new Event('input'))
   }, goal)
   const snapshot = JSON.parse(probe(handle).stdout)
+  const controls = JSON.parse(probe(handle, '', '', 'ui').stdout)
+  assert.equal(controls.image, null)
+  const oldControl = controls.buttons.find((b) => b.label === '星空展')
+  assert.ok(oldControl)
+  assert.ok(controls.state)
+  assert.equal(probe(handle, controls.owner, oldControl.key, 'ui', 'changed').status, 12)
   const original = snapshot.buttons.find((b) => b.label === '星空展')
   assert.ok(original)
   assert.equal(probe(handle, 'unrelated-owner', original.key).status, 10)
   await click('.control')
   await click('.windows button')
-  await click('.agent-panel .plan') // Cancel the first upload.
+  await click('.agent-panel .plan') // Cancel the first text request.
   await click('.agent-panel .plan')
   await click('.agent-panel .execute') // Decline the first click, then request a new decision.
   await click('.agent-panel .plan')
   await click('.agent-panel .execute')
   assert.equal((await lines.next()).value, 'stars')
   assert.equal(probe(handle, snapshot.owner, original.key).status, 12)
+  assert.equal(probe(handle, controls.owner, oldControl.key, 'ui', controls.state).status, 12)
+  await click('.agent-panel .preview') // Explicit opt-in on the same window; no new window selection.
   await click('.agent-panel .plan')
   await click('.agent-panel .execute')
   assert.equal((await lines.next()).value, 'hours')
@@ -152,7 +165,10 @@ async function check(win, handle) {
   assert.match(final, /AI 判断任务已完成/)
   assert.match(final, /星空展 → 开放时间/)
   assert.equal(seen.length, 4)
-  assert.equal(seen[0].image, seen[1].image)
+  assert.equal(seen[0].image, null)
+  assert.equal(seen[1].image, null)
+  assert.match(confirmations[0], /不发送截图/)
+  assert.match(confirmations[5], /画面/)
   assert.notEqual(seen[1].image, seen[2].image)
   assert.notEqual(seen[2].image, seen[3].image)
   assert.ok(seen[3].prompt.includes('["星空展","开放时间"]'))
@@ -161,7 +177,7 @@ async function check(win, handle) {
   assert.match(confirmations[6], /开放时间/)
   assert.ok((await run(() => window.byocursor.applyAgent('invalid'))).error)
   console.log(
-    'PASS isolated two-click task, cancelled send/click, fresh frames, history, completion, target highlights, stale controls and invalid ticket',
+    'PASS UIA-only first click, same-window visual handoff and second click, cancelled send/click, fresh frames, history, completion, target highlights, stale controls and invalid ticket',
   )
   finish(0)
 }

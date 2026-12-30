@@ -11,12 +11,14 @@ import type { StoredProfile } from './profile'
 type Source = { id: string; name: string }
 type Snapshot = {
   owner: string
-  image: string
+  state: string
+  image: string | null
   buttons: (Omit<ButtonTarget, 'id'> & { key: string })[]
 }
 type Session = {
   source: Source
   owner: string
+  state: string
   frame: Observation
   keys: string[]
   goal?: string
@@ -25,14 +27,21 @@ type Session = {
 class WindowError extends Error {}
 
 // Native handles and control keys never cross the preload bridge. Non-empty key = invoke once.
-function native(source: Source, signal: AbortSignal, owner = '', key = ''): Promise<string> {
+function native(
+  source: Source,
+  signal: AbortSignal,
+  visual: boolean,
+  owner = '',
+  key = '',
+  state = '',
+): Promise<string> {
   const handle = /^window:(\d+):0$/.exec(source.id)?.[1]
   if (!handle) throw new WindowError('窗口标识无效，请重新选择。')
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const child = execFile(
       join(__dirname, '../controller/WindowAction.exe'),
-      [handle, String(process.pid)],
+      [handle, String(process.pid), visual ? 'visual' : 'ui'],
       { windowsHide: true, timeout: 8000, signal, maxBuffer: 5 * 1024 * 1024, encoding: 'utf8' },
       (err, stdout) => {
         if (!err) return resolve(stdout)
@@ -48,7 +57,9 @@ function native(source: Source, signal: AbortSignal, owner = '', key = ''): Prom
       },
     )
     child.stdin?.on('error', () => child.kill())
-    child.stdin?.end([Buffer.from(source.name).toString('base64'), owner, key, ''].join('\n'))
+    child.stdin?.end(
+      [Buffer.from(source.name).toString('base64'), owner, key, state, ''].join('\n'),
+    )
   })
 }
 
@@ -57,9 +68,12 @@ async function observe(
   signal: AbortSignal,
   owner = '',
   history: string[] = [],
+  visual = false,
 ): Promise<Session> {
-  const raw: Snapshot = JSON.parse(await native(source, signal, owner))
+  const raw: Snapshot = JSON.parse(await native(source, signal, visual, owner))
   signal.throwIfAborted()
+  if (visual ? !raw.image : raw.image !== null || !raw.state)
+    throw new WindowError('窗口读取模式不一致，请重新构建控制器。')
   const keys: string[] = []
   const buttons: ButtonTarget[] = []
   for (const { label, key, x, y, width, height } of raw.buttons) {
@@ -70,6 +84,7 @@ async function observe(
   return {
     source,
     owner: raw.owner,
+    state: raw.state,
     keys,
     frame: { title: source.name, image: raw.image, buttons, history },
   }
@@ -130,6 +145,16 @@ export function bindAgent(
       return session.frame
     }),
   )
+  ipcMain.handle('agent:preview', (event) =>
+    run<Observation>(event, async (signal) => {
+      const task = session
+      if (!task || task.frame.image) return { error: '请重新选择窗口。', ended: true }
+      task.pending = undefined
+      const next = await observe(task.source, signal, task.owner, task.frame.history, true)
+      session = { ...next, goal: task.goal }
+      return next.frame
+    }),
+  )
   ipcMain.handle('agent:plan', (event, goal: string) =>
     run<Plan>(event, async (signal) => {
       const task = session
@@ -143,13 +168,15 @@ export function bindAgent(
         return { error: '任务已失效，请重新选择窗口。', ended: true }
       task.pending = undefined
       const saved = await read()
-      if (!saved) return { error: '请先保存视觉模型设置。' }
+      if (!saved) return { error: '请先保存模型设置。' }
       signal.throwIfAborted()
       const { response } = await dialog.showMessageBox(win, {
         type: 'question',
         title: 'BYOCursor · 确认发送',
-        message: '把这一步的画面交给模型判断？',
-        detail: `服务：${endpoints(saved.baseUrl, saved).generate}\n模型：${saved.model}\n\n仅发送当前截图、任务、候选按钮名称与位置、已点击的按钮名称和操作规则。请检查隐私，服务可能计费。不会自动点击。`,
+        message: task.frame.image
+          ? '把这一步的画面交给模型判断？'
+          : '把按钮列表交给模型判断？不发送截图。',
+        detail: `服务：${endpoints(saved.baseUrl, saved).generate}\n模型：${saved.model}\n\n仅发送${task.frame.image ? '当前截图、' : ''}任务、候选按钮名称与位置、已点击的按钮名称和操作规则。请检查隐私，服务可能计费。不会自动点击。`,
         buttons: ['取消', '发送这一步'],
         defaultId: 0,
         cancelId: 0,
@@ -168,23 +195,31 @@ export function bindAgent(
         saved,
         decrypt,
       )
-      const text = await chat(config, signal, {
-        prompt: agentPrompt(goal, task.frame),
-        image: task.frame.image,
-      })
+      const prompt = agentPrompt(goal, task.frame)
+      const text = await chat(
+        config,
+        signal,
+        task.frame.image ? { prompt, image: task.frame.image } : prompt,
+      )
       signal.throwIfAborted()
       const decision = parseDecision(text, task.frame)
       if (!decision)
-        return { error: '模型没有返回允许的单步动作，未执行。请检查模型是否支持图片和 JSON。' }
+        return { error: '模型没有返回允许的单步动作，未执行。请检查模型是否支持此输入和 JSON。' }
       const ticket = crypto.randomUUID()
       if (decision.action === 'click') {
+        const target = task.frame.buttons[decision.id - 1]
+        if (
+          !task.frame.image &&
+          task.frame.buttons.filter((b) => b.label === target.label).length > 1
+        )
+          return { error: '有多个同名按钮，请切换到截图模式核对位置。' }
         task.goal = goal
         task.pending = {
           ticket,
-          target: task.frame.buttons[decision.id - 1],
+          target,
           expires: Date.now() + 60000,
         }
-      } else session = undefined
+      } else if (task.frame.image || decision.action === 'done') session = undefined
       return { decision, ticket }
     }),
   )
@@ -200,7 +235,7 @@ export function bindAgent(
         type: 'warning',
         title: 'BYOCursor · 单次点击',
         message: `只点击一次「${target.label}」？`,
-        detail: `窗口：${task.frame.title}\n\n请核对高亮区域和目标应用。按钮可能产生不可撤销的操作。如涉及隐私、发送、删除或支付，请取消。执行后仅在本地重新截图。`,
+        detail: `窗口：${task.frame.title}\n\n${task.frame.image ? '请核对高亮区域和目标应用。' : '请在原窗口核对按钮。纯控件模式不会核对画面像素。'}按钮可能产生不可撤销的操作。如涉及隐私、发送、删除或支付，请取消。执行后仅在本地${task.frame.image ? '重新截图' : '重新读取按钮'}。`,
         buttons: ['取消', '确认点击一次'],
         defaultId: 0,
         cancelId: 0,
@@ -211,12 +246,22 @@ export function bindAgent(
       signal.throwIfAborted()
       session = undefined
       try {
-        await native(task.source, signal, task.owner, task.keys[target.id - 1])
+        await native(
+          task.source,
+          signal,
+          !!task.frame.image,
+          task.owner,
+          task.keys[target.id - 1],
+          task.state,
+        )
         await delay(650, undefined, { signal })
-        const next = await observe(task.source, signal, task.owner, [
-          ...task.frame.history,
-          target.label,
-        ])
+        const next = await observe(
+          task.source,
+          signal,
+          task.owner,
+          [...task.frame.history, target.label],
+          !!task.frame.image,
+        )
         session = { ...next, goal: task.goal }
         return next.frame
       } catch (error) {

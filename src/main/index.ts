@@ -1,4 +1,5 @@
-import { installTray, showMain } from './tray'
+import { installTray } from './tray'
+import { bindQuick } from './quick'
 import { bindSettings } from './settings'
 import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
@@ -23,12 +24,15 @@ function createWindow() {
     },
   })
   const tasks = bindSettings(win)
-  const open = () => showMain(win)
-  installTray(win, open, open, tasks.dismiss)
+  const { launch, open } = bindQuick(win, tasks, load)
+  installTray(win, launch, open, tasks.dismiss)
+  win.once('ready-to-show', () => win.show())
+  load(win)
+}
+function load(win: BrowserWindow) {
   win.removeMenu()
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
-  win.once('ready-to-show', () => win.show())
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (!app.isPackaged && devUrl) void win.loadURL(devUrl)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))

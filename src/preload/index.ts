@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopBridge } from '../shared/types'
+import type { DesktopBridge, QuickBridge } from '../shared/types'
 
 const api: DesktopBridge = {
+  onHandoff: (listener) => {
+    ipcRenderer.on('desktop:handoff', (_, item) => listener(item))
+  },
+  dialogOpen: (open) => ipcRenderer.send('desktop:dialog', open),
   shortcut: () => ipcRenderer.invoke('desktop:shortcut'),
   launch: () => ipcRenderer.send('desktop:launch'),
   onDismiss: (listener) => {
@@ -28,4 +32,16 @@ const api: DesktopBridge = {
   loadProfile: () => ipcRenderer.invoke('profile:load'),
   saveProfile: (profile) => ipcRenderer.invoke('profile:save', profile),
 }
-contextBridge.exposeInMainWorld('byocursor', api)
+if (process.argv.includes('--byo-quick')) {
+  const quick: QuickBridge = {
+    onShow: (listener) => {
+      ipcRenderer.on('quick:show', () => listener())
+    },
+    onTaskProgress: api.onTaskProgress,
+    loadProfile: () => ipcRenderer.invoke('quick:profile'),
+    runTask: (goal, shown) => ipcRenderer.invoke('quick:run', goal, shown),
+    dismiss: () => ipcRenderer.send('quick:dismiss'),
+    openMain: (goal, settings) => ipcRenderer.send('quick:main', goal, settings),
+  }
+  contextBridge.exposeInMainWorld('quick', quick)
+} else contextBridge.exposeInMainWorld('byocursor', api)

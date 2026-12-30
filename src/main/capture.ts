@@ -1,4 +1,4 @@
-import { desktopCapturer, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { desktopCapturer, ipcMain, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { WindowTickets, resolveWindow } from './tickets'
 
 export function bindCapture(win: BrowserWindow, authorize: (event: IpcMainInvokeEvent) => void) {
@@ -13,7 +13,12 @@ export function bindCapture(win: BrowserWindow, authorize: (event: IpcMainInvoke
   win.webContents.on('did-start-navigation', () => tickets.clear())
   ipcMain.handle('window:list', async (event) => {
     authorize(event)
-    return tickets.list(await sources(), win.getMediaSourceId())
+    const windows = await sources()
+    const own = new Set(BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()))
+    return tickets.list(
+      windows.filter((item) => !own.has(item.id)),
+      win.getMediaSourceId(),
+    )
   })
   ipcMain.handle('window:arm', (event, ticket: string) => {
     authorize(event)

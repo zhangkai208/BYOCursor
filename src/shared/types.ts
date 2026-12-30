@@ -24,7 +24,21 @@ export interface VisionInput extends WireOptions {
   image: string
 }
 export type VisionResult = { error: string } | { answer: string }
+export type Handoff = {
+  goal: string
+  kind: 'recent' | 'settings' | 'observe' | 'control' | 'draft'
+}
+export interface QuickBridge {
+  onShow(listener: () => void): void
+  loadProfile(): Promise<ModelProfile | null>
+  runTask(goal: string, shown: ModelProfile | null): Promise<CommandResult>
+  onTaskProgress(listener: (status: string) => void): () => void
+  dismiss(): void
+  openMain(goal: string, settings: boolean): void
+}
 export interface DesktopBridge {
+  onHandoff(listener: (item: Handoff) => void): void
+  dialogOpen(open: boolean): void
   shortcut(): Promise<string>
   launch(): void
   onDismiss(listener: () => void): void
@@ -47,6 +61,7 @@ export interface DesktopBridge {
 declare global {
   interface Window {
     byocursor: DesktopBridge
+    quick?: QuickBridge
   }
 }
 export type ProbeResult = { error: string } | { message: string } | { models: string[] }

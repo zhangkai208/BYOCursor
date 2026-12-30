@@ -42,19 +42,27 @@ export function bindSettings(win: BrowserWindow) {
       throw Error('无法读取本地模型设置')
     }
   }
-  ipcMain.handle('profile:load', async (event) => {
-    authorize(event)
+  async function profileInfo() {
     const profile = await read()
     return profile ? publicProfile(profile) : null
+  }
+  ipcMain.handle('profile:load', (event) => {
+    authorize(event)
+    return profileInfo()
   })
   const decrypt = async (cipher: string) =>
     (await safeStorage.decryptStringAsync(Buffer.from(cipher, 'base64'))).result
   const stopAgent = bindAgent(win, authorize, select, read, decrypt)
   let active: AbortController | null = null
-  async function run<T>(timeout: number, job: (signal: AbortSignal) => Promise<T>) {
+  let current: BrowserWindow | undefined
+  function cancel(owner: BrowserWindow) {
+    if (current === owner) active?.abort()
+  }
+  async function run<T>(timeout: number, job: (signal: AbortSignal) => Promise<T>, owner = win) {
     if (active) return { error: '请先结束当前请求。' }
     const controller = new AbortController()
     active = controller
+    current = owner
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)])
     try {
       const result = await job(signal)
@@ -65,6 +73,7 @@ export function bindSettings(win: BrowserWindow) {
       return { error: controller.signal.aborted ? '请求已取消。' : messageFor(error) }
     } finally {
       active = null
+      current = undefined
     }
   }
   win.on('closed', () => active?.abort())
@@ -72,7 +81,7 @@ export function bindSettings(win: BrowserWindow) {
   win.webContents.on('did-start-navigation', () => active?.abort())
   ipcMain.handle('model:cancel', (event) => {
     authorize(event)
-    active?.abort()
+    cancel(win)
   })
   ipcMain.handle(
     'model:probe',
@@ -86,16 +95,19 @@ export function bindSettings(win: BrowserWindow) {
       })
     },
   )
-  ipcMain.handle(
-    'task:run',
-    (event, input: string, shown: ModelProfile | null): Promise<CommandResult> => {
-      authorize(event)
-      return run<CommandResult>(90000, async (signal) => {
+  function runTask(
+    owner: BrowserWindow,
+    input: string,
+    shown: ModelProfile | null,
+  ): Promise<CommandResult> {
+    return run<CommandResult>(
+      90000,
+      async (signal) => {
         if (typeof input !== 'string' || !input.trim() || input.length > 3000)
           return { error: '请填写任务。' }
         const goal = input.trim()
         const local = localCommand(goal)
-        if (local) return executeCommand(win, local, false, signal)
+        if (local) return executeCommand(owner, local, false, signal)
         const saved = await read()
         if (!saved || !shown)
           return {
@@ -121,15 +133,20 @@ export function bindSettings(win: BrowserWindow) {
           {
             decide: (prompt) => chat(config, signal, prompt),
             find: (query) => searchMenu(query, signal),
-            open: (items) => openMenuApp(win, items, signal),
-            execute: (command) => executeCommand(win, command, true, signal),
-            progress: (status) => win.webContents.send('task:progress', status),
+            open: (items) => openMenuApp(owner, items, signal),
+            execute: (command) => executeCommand(owner, command, true, signal),
+            progress: (status) => owner.webContents.send('task:progress', status),
           },
           signal,
         )
-      })
-    },
-  )
+      },
+      owner,
+    )
+  }
+  ipcMain.handle('task:run', (event, input, shown) => {
+    authorize(event)
+    return runTask(win, input, shown)
+  })
   ipcMain.handle('model:vision', async (event, input: VisionInput): Promise<VisionResult> => {
     authorize(event)
     return run(90000, async (signal) => {
@@ -182,8 +199,12 @@ export function bindSettings(win: BrowserWindow) {
     }
   })
   return {
+    runTask,
+    profileInfo,
+    cancel,
+    busy: () => !!active,
     dismiss() {
-      active?.abort()
+      cancel(win)
       stopAgent()
     },
   }

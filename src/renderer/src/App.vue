@@ -21,8 +21,8 @@ import CursorArt from './CursorArt.vue'
 import ModelSettings from './ModelSettings.vue'
 import VisionDialog from './VisionDialog.vue'
 import type { ModelProfile } from '../../shared/types'
-import { folderLabel } from '../../shared/folder'
-import { localCommand, destinations, applications } from '../../shared/command'
+import { taskHint } from './taskHint'
+import { localCommand } from '../../shared/command'
 const examples = [
   { title: '搜索开源项目', icon: Search, text: '用 Chrome 在 GitHub 搜索 Electron 桌面应用' },
   { title: '打开下载目录', icon: FolderOpen, text: '打开下载文件夹' },
@@ -37,6 +37,23 @@ const profile = ref<ModelProfile | null>(null)
 const loadError = ref(false)
 onMounted(async () => {
   if (!window.byocursor) return
+  window.byocursor.onHandoff(({ goal, kind }) => {
+    if (kind === 'recent') {
+      remember(goal)
+      return
+    }
+    if (kind === 'control' || kind === 'observe') {
+      remember(goal)
+      vision.value?.open(goal, kind === 'control')
+    } else {
+      if (goal) compose(goal)
+      if (kind === 'settings') settings.value?.open()
+    }
+  })
+  const dialogs = new MutationObserver(() =>
+    window.byocursor.dialogOpen(!!document.querySelector('dialog[open]')),
+  )
+  dialogs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] })
   window.byocursor.onDismiss(() => {
     for (const modal of Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')))
       modal.close()
@@ -55,32 +72,12 @@ const progress = ref('')
 const message = ref('')
 const error = ref('')
 const local = computed(() => localCommand(text.value))
-const hint = computed(() => {
-  const cmd = local.value
-  if (!text.value.trim()) return 'Enter 执行 · Shift + Enter 换行'
-  if (!cmd)
-    return profile.value
-      ? `发送任务、匹配的应用名及步骤结果至 ${new URL(profile.value.baseUrl).host} · 最多 5 轮`
-      : '这条指令需要配置模型'
-  switch (cmd.action) {
-    case 'folder':
-      return `本地打开 · ${folderLabel(cmd)}`
-    case 'lookup':
-      return '本地查找开始菜单 · 确认后启动，不调用模型'
-    case 'open':
-      return `本地打开 · ${applications[cmd.app]}`
-    case 'web':
-      return `${cmd.query ? '搜索' : '打开'} ${destinations[cmd.site].name} · 不调用模型`
-    case 'url':
-      return '确认网址后打开 · 不调用模型'
-    case 'observe':
-      return '选择窗口或粘贴图片 · 只读问答'
-    case 'control':
-      return '选择窗口 · 点击前逐步确认'
-    default:
-      return '未识别到可用动作'
-  }
-})
+const hint = computed(() =>
+  text.value.trim() ? taskHint(local.value, profile.value) : 'Enter 执行 · Shift + Enter 换行',
+)
+function remember(goal: string) {
+  recent.value = [goal, ...recent.value.filter((item) => item !== goal)].slice(0, 12)
+}
 function compose(value = '') {
   if (busy.value) return
   text.value = value
@@ -135,7 +132,7 @@ async function execute() {
       error.value = result.error
       return
     }
-    recent.value = [goal, ...recent.value.filter((item) => item !== goal)].slice(0, 12)
+    remember(goal)
     if ('window' in result) vision.value?.open(goal, result.window === 'control')
     else message.value = result.message
   } catch {

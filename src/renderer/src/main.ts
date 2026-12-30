@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import Quick from './Quick.vue'
 import './style.css'
 
-createApp(App).mount('#app')
+createApp(window.quick ? Quick : App).mount('#app')

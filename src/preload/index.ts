@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopBridge, QuickBridge } from '../shared/types'
 
 const api: DesktopBridge = {
+  onRecent: (listener) => {
+    ipcRenderer.on('desktop:recent', (_, items) => listener(items))
+  },
+  clearRecent: () => ipcRenderer.send('desktop:clear'),
   onHandoff: (listener) => {
     ipcRenderer.on('desktop:handoff', (_, item) => listener(item))
   },
@@ -35,7 +39,10 @@ const api: DesktopBridge = {
 if (process.argv.includes('--byo-quick')) {
   const quick: QuickBridge = {
     onShow: (listener) => {
-      ipcRenderer.on('quick:show', () => listener())
+      ipcRenderer.on('quick:show', (_, items) => listener(items))
+    },
+    onHide: (listener) => {
+      ipcRenderer.on('quick:hide', () => listener())
     },
     onTaskProgress: api.onTaskProgress,
     loadProfile: () => ipcRenderer.invoke('quick:profile'),

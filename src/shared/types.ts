@@ -26,10 +26,11 @@ export interface VisionInput extends WireOptions {
 export type VisionResult = { error: string } | { answer: string }
 export type Handoff = {
   goal: string
-  kind: 'recent' | 'settings' | 'observe' | 'control' | 'draft'
+  kind: 'settings' | 'observe' | 'control' | 'draft'
 }
 export interface QuickBridge {
-  onShow(listener: () => void): void
+  onShow(listener: (recent: string[]) => void): void
+  onHide(listener: () => void): void
   loadProfile(): Promise<ModelProfile | null>
   runTask(goal: string, shown: ModelProfile | null): Promise<CommandResult>
   onTaskProgress(listener: (status: string) => void): () => void
@@ -37,6 +38,8 @@ export interface QuickBridge {
   openMain(goal: string, settings: boolean): void
 }
 export interface DesktopBridge {
+  onRecent(listener: (recent: string[]) => void): void
+  clearRecent(): void
   onHandoff(listener: (item: Handoff) => void): void
   dialogOpen(open: boolean): void
   shortcut(): Promise<string>

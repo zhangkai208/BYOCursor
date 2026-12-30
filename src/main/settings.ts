@@ -95,12 +95,21 @@ export function bindSettings(win: BrowserWindow) {
       })
     },
   )
-  function runTask(
+  let recent: string[] = []
+  function updateRecent(items: string[]) {
+    recent = items
+    win.webContents.send('desktop:recent', items)
+  }
+  ipcMain.on('desktop:clear', (event) => {
+    if (event.senderFrame === win.webContents.mainFrame) updateRecent([])
+  })
+  win.webContents.on('did-finish-load', () => updateRecent(recent))
+  async function runTask(
     owner: BrowserWindow,
     input: string,
     shown: ModelProfile | null,
   ): Promise<CommandResult> {
-    return run<CommandResult>(
+    const result = await run<CommandResult>(
       90000,
       async (signal) => {
         if (typeof input !== 'string' || !input.trim() || input.length > 3000)
@@ -142,6 +151,11 @@ export function bindSettings(win: BrowserWindow) {
       },
       owner,
     )
+    if (!('error' in result)) {
+      const goal = input.trim()
+      updateRecent([goal, ...recent.filter((item) => item !== goal)].slice(0, 12))
+    }
+    return result
   }
   ipcMain.handle('task:run', (event, input, shown) => {
     authorize(event)
@@ -203,6 +217,7 @@ export function bindSettings(win: BrowserWindow) {
     profileInfo,
     cancel,
     busy: () => !!active,
+    recent: () => recent.filter((goal) => !/[\r\n]/.test(goal)),
     dismiss() {
       cancel(win)
       stopAgent()

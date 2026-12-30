@@ -37,13 +37,11 @@ const profile = ref<ModelProfile | null>(null)
 const loadError = ref(false)
 onMounted(async () => {
   if (!window.byocursor) return
+  window.byocursor.onRecent((items) => {
+    recent.value = items
+  })
   window.byocursor.onHandoff(({ goal, kind }) => {
-    if (kind === 'recent') {
-      remember(goal)
-      return
-    }
     if (kind === 'control' || kind === 'observe') {
-      remember(goal)
       vision.value?.open(goal, kind === 'control')
     } else {
       if (goal) compose(goal)
@@ -75,8 +73,8 @@ const local = computed(() => localCommand(text.value))
 const hint = computed(() =>
   text.value.trim() ? taskHint(local.value, profile.value) : 'Enter 执行 · Shift + Enter 换行',
 )
-function remember(goal: string) {
-  recent.value = [goal, ...recent.value.filter((item) => item !== goal)].slice(0, 12)
+function clearRecent() {
+  window.byocursor.clearRecent()
 }
 function compose(value = '') {
   if (busy.value) return
@@ -132,7 +130,6 @@ async function execute() {
       error.value = result.error
       return
     }
-    remember(goal)
     if ('window' in result) vision.value?.open(goal, result.window === 'control')
     else message.value = result.message
   } catch {
@@ -152,7 +149,7 @@ async function execute() {
         <History :size="14" />最近任务<button
           v-if="recent.length"
           class="ml-auto"
-          @click="recent = []"
+          @click="clearRecent"
         >
           清空
         </button>

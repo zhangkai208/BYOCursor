@@ -14,19 +14,31 @@ const error = ref('')
 const status = ref('')
 const busy = ref(false)
 const loading = ref(false)
+const recent = ref<string[]>([])
+let draft = ''
+let position = -1
 const local = computed(() => localCommand(text.value))
 const needsModel = computed(() => !!text.value.trim() && !local.value)
 const hint = computed(() => {
   if (error.value) return error.value
   if (busy.value) return status.value || '正在执行…'
-  if (!text.value.trim()) return '输入指令，按 Enter 执行'
+  if (!text.value.trim())
+    return recent.value.length ? '↑ ↓ 最近任务 · Enter 执行' : '输入指令，按 Enter 执行'
   if (needsModel.value && loading.value) return '正在读取模型设置…'
   return taskHint(local.value, profile.value)
 })
 let version = 0
-api.onShow(async () => {
+api.onHide(() => {
+  input.value?.blur()
+  version++
+  recent.value = []
+  text.value = draft = error.value = status.value = ''
+  profile.value = null
+})
+api.onShow(async (items) => {
+  recent.value = items
+  position = -1
   const id = ++version
-  text.value = error.value = status.value = ''
   profile.value = null
   loading.value = true
   await nextTick()
@@ -52,9 +64,10 @@ async function submit() {
   }
   error.value = status.value = ''
   busy.value = true
+  const id = version
   try {
     const result = await api.runTask(goal, profile.value ? { ...profile.value } : null)
-    if ('error' in result) error.value = result.error
+    if (id === version && 'error' in result) error.value = result.error
   } catch {
     error.value = '执行失败，请在主界面重试。'
   } finally {
@@ -62,8 +75,32 @@ async function submit() {
     input.value?.focus()
   }
 }
+function edited() {
+  position = -1
+  error.value = ''
+}
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229 || event.repeat) return
+  if (
+    !busy.value &&
+    event.target === input.value &&
+    recent.value.length &&
+    (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey
+  ) {
+    event.preventDefault()
+    if (position === -1) draft = text.value
+    position = Math.max(
+      -1,
+      Math.min(recent.value.length - 1, position + (event.key === 'ArrowUp' ? 1 : -1)),
+    )
+    text.value = position === -1 ? draft : recent.value[position]
+    error.value = ''
+    return
+  }
   if (event.key === 'Escape') {
     event.preventDefault()
     api.dismiss()
@@ -89,7 +126,7 @@ function keydown(event: KeyboardEvent) {
         ref="input"
         v-model="text"
         :readonly="busy"
-        @input="error = ''"
+        @input="edited"
         placeholder="搜索、打开应用或文件夹…"
         aria-label="快速输入"
         maxlength="3000"

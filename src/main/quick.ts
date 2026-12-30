@@ -72,11 +72,11 @@ export function bindQuick(
     })
     quick.show()
     quick.focus()
-    quick.webContents.send('quick:show')
+    quick.webContents.send('quick:show', tasks.recent())
   }
   function handoff(item: Handoff) {
     quick.hide()
-    if (item.kind !== 'recent') showMain(main)
+    showMain(main)
     main.webContents.send('desktop:handoff', item)
   }
   ipcMain.on('desktop:dialog', (event, value) => {
@@ -93,8 +93,10 @@ export function bindQuick(
     running = true
     try {
       const result = await tasks.runTask(quick, goal, profile)
-      if (!('error' in result) && quick.isVisible())
-        handoff({ goal, kind: 'window' in result ? result.window : 'recent' })
+      if (!('error' in result) && quick.isVisible()) {
+        if ('window' in result) handoff({ goal, kind: result.window })
+        else quick.hide()
+      }
       return result
     } finally {
       running = false
@@ -114,8 +116,12 @@ export function bindQuick(
   ipcMain.on('quick:dismiss', (event) => {
     if (event.senderFrame === quick.webContents.mainFrame) dismiss()
   })
+  quick.on('hide', () => {
+    if (!quitting && !quick.webContents.isDestroyed()) quick.webContents.send('quick:hide')
+  })
   quick.on('blur', () => {
-    if (!running) quick.hide()
+    // Windows can deliver the previous blur after the next show().
+    if (!running && quick.isVisible() && !quick.isFocused()) quick.hide()
   })
   quick.on('close', (event) => {
     if (!quitting) {

@@ -58,6 +58,8 @@ const hint = computed(() => {
   switch (cmd.action) {
     case 'folder':
       return `本地打开 · ${folderLabel(cmd)}`
+    case 'lookup':
+      return '本地查找开始菜单 · 确认后启动，不调用模型'
     case 'open':
       return `本地打开 · ${applications[cmd.app]}`
     case 'web':

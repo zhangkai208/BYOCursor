@@ -1,3 +1,4 @@
+import { findApps, recheckApp, type MenuApp, type MenuSource } from './startMenu'
 import { app, dialog, shell, type BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
 import { stat, lstat, realpath } from 'node:fs/promises'
@@ -47,6 +48,58 @@ function launch(file: string, url?: string) {
     })
   })
 }
+function menuSource(): MenuSource {
+  const local = process.env.LOCALAPPDATA
+  const paths = (values: (string | undefined)[]) => values.filter((path): path is string => !!path)
+  return {
+    menus: paths([app.getPath('appData'), process.env.ProgramData]).map((root) =>
+      join(root, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    ),
+    installs: paths([
+      process.env.ProgramFiles,
+      process.env['ProgramFiles(x86)'],
+      local && join(local, 'Programs'),
+    ]),
+    readLink: (path) => shell.readShortcutLink(path),
+  }
+}
+export function searchMenu(query: string, signal: AbortSignal) {
+  return findApps(menuSource(), query, signal)
+}
+export async function openMenuApp(
+  win: BrowserWindow,
+  items: MenuApp[],
+  signal: AbortSignal,
+): Promise<CommandResult> {
+  if (!items.length)
+    return {
+      error:
+        '开始菜单中没有找到可直接启动的应用，请核对名称。仅支持常用安装目录下的无参数快捷方式。',
+    }
+  signal.throwIfAborted()
+  const { response } = await dialog.showMessageBox(win, {
+    title: 'BYOCursor · 开始菜单',
+    type: 'question',
+    message: items.length === 1 ? '确认打开这个应用？' : '请选择要打开的应用',
+    detail: items.map(({ name, file }, i) => i + 1 + ' · ' + name + '\n' + file).join('\n\n'),
+    buttons: ['取消', ...items.map((_, i) => (items.length === 1 ? '打开' : '打开 ' + (i + 1)))],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  })
+  const item = items[response - 1]
+  if (!item) return { error: '已取消，未打开。' }
+  signal.throwIfAborted()
+  if (!(await recheckApp(menuSource(), item)))
+    return { error: '应用快捷方式或目标已变化，未启动。' }
+  signal.throwIfAborted()
+  try {
+    await launch(item.file)
+    return { message: '已请求打开 ' + item.name }
+  } catch {
+    return { error: '未能启动应用，请检查安装状态。' }
+  }
+}
 async function openFolder(cmd: FolderCommand, signal: AbortSignal): Promise<CommandResult> {
   const label = folderLabel(cmd)
   try {
@@ -77,6 +130,7 @@ export async function executeCommand(
   fromModel: boolean,
   signal: AbortSignal,
 ): Promise<CommandResult> {
+  if (cmd.action === 'lookup') return openMenuApp(win, await searchMenu(cmd.query, signal), signal)
   if (cmd.action === 'observe' || cmd.action === 'control') return { window: cmd.action }
   if (
     cmd.action !== 'open' &&

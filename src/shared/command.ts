@@ -1,3 +1,4 @@
+import { validAppQuery } from './apps.ts'
 import { folders, localFolder, modelFolder, type FolderCommand } from './folder.ts'
 // No file paths, command lines or arbitrary URLs in the model's action vocabulary.
 export const destinations = {
@@ -41,6 +42,7 @@ type Site = keyof typeof destinations
 export type Browser = 'default' | 'chrome' | 'edge'
 export type Command =
   | FolderCommand
+  | { action: 'lookup'; query: string }
   | { action: 'open'; app: keyof typeof applications }
   | { action: 'web'; browser: Browser; site: Site; query: string }
   | { action: 'url'; browser: Browser; url: string }
@@ -135,6 +137,7 @@ export function localCommand(input: string): Command | undefined {
     const value = opened ?? rest
     const site = siteFor(value)
     if (site) return { action: 'web', site, browser, query: '' }
+    if (/^[^:/\\]+\.(?:exe|lnk|cmd|bat|ps1)$/i.test(value)) return { action: 'unknown' }
     const url = directUrl(value)
     if (url) return { action: 'url', browser, url }
     if (/^[a-z][\w+.-]*:|^\\/i.test(value)) return { action: 'unknown' }
@@ -155,6 +158,12 @@ export function localCommand(input: string): Command | undefined {
     return { action: 'control' }
   if (/^(?:截图问答|截图|读屏|看看|解释|分析|识别|总结|概括|读出|这(?:个|张|段|里))/.test(text))
     return { action: 'observe' }
+  const name = text.match(/^(?:打开|启动|运行|开启)(?:一下)?\s*(.+)$/)?.[1]
+  if (
+    validAppQuery(name) &&
+    !/文件夹|目录|桌面上|然后|接着|并|再帮我|搜索|点击|访问|网页|网址|窗口/.test(name)
+  )
+    return { action: 'lookup', query: name }
 }
 
 export function instruction(goal: string) {

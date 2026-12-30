@@ -2,6 +2,13 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopBridge } from '../shared/types'
 
 const api: DesktopBridge = {
+  onTaskProgress: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, status: string) => listener(status)
+    ipcRenderer.on('task:progress', receive)
+    return () => {
+      ipcRenderer.removeListener('task:progress', receive)
+    }
+  },
   runTask: (goal, shown) => ipcRenderer.invoke('task:run', goal, shown),
   startAgent: (ticket) => ipcRenderer.invoke('agent:start', ticket),
   planAgent: (goal) => ipcRenderer.invoke('agent:plan', goal),

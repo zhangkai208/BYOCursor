@@ -45,6 +45,7 @@ onMounted(async () => {
 const text = ref('')
 const recent = ref<string[]>([])
 const busy = ref(false)
+const progress = ref('')
 const message = ref('')
 const error = ref('')
 const local = computed(() => localCommand(text.value))
@@ -53,7 +54,7 @@ const hint = computed(() => {
   if (!text.value.trim()) return 'Enter 执行 · Shift + Enter 换行'
   if (!cmd)
     return profile.value
-      ? `仅发送任务文字至 ${new URL(profile.value.baseUrl).host} 理解意图`
+      ? `发送任务、匹配的应用名及步骤结果至 ${new URL(profile.value.baseUrl).host} · 最多 5 轮`
       : '这条指令需要配置模型'
   switch (cmd.action) {
     case 'folder':
@@ -115,6 +116,10 @@ async function execute() {
     return
   }
   busy.value = true
+  progress.value = ''
+  const unsubscribe = window.byocursor.onTaskProgress((status) => {
+    progress.value = status
+  })
   try {
     const result = await window.byocursor.runTask(goal, profile.value ? { ...profile.value } : null)
     if ('error' in result) {
@@ -127,6 +132,7 @@ async function execute() {
   } catch {
     error.value = '任务未完成，请检查桌面应用状态。'
   } finally {
+    unsubscribe()
     busy.value = false
   }
 }
@@ -204,7 +210,7 @@ async function execute() {
               </button>
             </div>
             <div class="task-hint" aria-live="polite">
-              {{ busy ? (local ? '正在处理…' : '正在理解指令…') : hint }}
+              {{ busy ? progress || '正在处理…' : hint }}
             </div>
           </div>
           <div

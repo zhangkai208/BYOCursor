@@ -1,5 +1,6 @@
-import { instruction, localCommand, parseIntent, type CommandResult } from '../shared/command'
-import { executeCommand } from './launch'
+import { localCommand, type CommandResult } from '../shared/command'
+import { executeCommand, openMenuApp, searchMenu } from './launch'
+import { runTaskLoop } from './taskLoop'
 import { endpoints, wireOptions, sameTarget } from '../shared/protocol'
 import { validQuestion } from './vision'
 import { bindAgent } from './agent'
@@ -57,7 +58,8 @@ export function bindSettings(win: BrowserWindow) {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)])
     try {
       const result = await job(signal)
-      signal.throwIfAborted()
+      if (signal.aborted && !(result && typeof result === 'object' && 'error' in result))
+        signal.throwIfAborted()
       return result
     } catch (error) {
       return { error: controller.signal.aborted ? '请求已取消。' : messageFor(error) }
@@ -66,6 +68,7 @@ export function bindSettings(win: BrowserWindow) {
     }
   }
   win.on('closed', () => active?.abort())
+  win.webContents.on('render-process-gone', () => active?.abort())
   win.webContents.on('did-start-navigation', () => active?.abort())
   ipcMain.handle('model:cancel', (event) => {
     authorize(event)
@@ -87,7 +90,7 @@ export function bindSettings(win: BrowserWindow) {
     'task:run',
     (event, input: string, shown: ModelProfile | null): Promise<CommandResult> => {
       authorize(event)
-      return run<CommandResult>(45000, async (signal) => {
+      return run<CommandResult>(90000, async (signal) => {
         if (typeof input !== 'string' || !input.trim() || input.length > 3000)
           return { error: '请填写任务。' }
         const goal = input.trim()
@@ -113,9 +116,17 @@ export function bindSettings(win: BrowserWindow) {
           decrypt,
         )
         signal.throwIfAborted()
-        const command = parseIntent(await chat(config, signal, instruction(goal)), goal)
-        if (!command) return { error: '模型未返回受支持的动作，未执行。请换个说法。' }
-        return executeCommand(win, command, true, signal)
+        return runTaskLoop(
+          goal,
+          {
+            decide: (prompt) => chat(config, signal, prompt),
+            find: (query) => searchMenu(query, signal),
+            open: (items) => openMenuApp(win, items, signal),
+            execute: (command) => executeCommand(win, command, true, signal),
+            progress: (status) => win.webContents.send('task:progress', status),
+          },
+          signal,
+        )
       })
     },
   )

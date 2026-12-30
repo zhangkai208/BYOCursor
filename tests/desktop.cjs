@@ -13,6 +13,8 @@ delete process.env.ELECTRON_RENDERER_URL
 const fixture = 'byocursor-test-only'
 const calls = []
 let modelReply = 'OK'
+const replies = []
+const bodies = []
 const ids = [
   'mock',
   'mock-vision',
@@ -28,15 +30,22 @@ const server = createServer((req, res) => {
       !!req.headers['anthropic-version']
     : req.headers.authorization === `Bearer ${fixture}` && !req.headers['x-api-key']
   calls.push([req.url, validAuth])
-  req.resume()
+  const reply = replies.shift() ?? modelReply
+  let body = ''
+  req.on('data', (chunk) => {
+    body += chunk
+  })
+  req.on('end', () => {
+    if (body) bodies.push(JSON.parse(body).messages[0].content)
+  })
   res.setHeader('Content-Type', 'application/json')
   res.end(
     JSON.stringify(
       req.url.endsWith('/v1/models')
         ? { data: ids.map((id) => ({ id })) }
         : messages
-          ? { content: [{ type: 'text', text: modelReply }] }
-          : { choices: [{ message: { content: modelReply } }] },
+          ? { content: [{ type: 'text', text: reply }] }
+          : { choices: [{ message: { content: reply } }] },
     ),
   )
 })
@@ -428,16 +437,70 @@ app.once('browser-window-created', (_, win) => {
         modelReply = JSON.stringify({ action: 'folder', root: 'desktop' })
         assert.match((await askFolder()).error, /已取消/)
         assert.equal(destinations.length, 0)
+        replies.push(modelReply, JSON.stringify({ action: 'finish' }))
         assert.match((await askFolder()).message, /桌面文件夹/)
         modelReply = JSON.stringify({ action: 'folder', root: 'desktop', child: '未提到的目录' })
         assert.match((await askFolder()).error, /未返回受支持的动作/)
         assert.deepEqual(prompts, ['桌面文件夹', '桌面文件夹'])
         assert.deepEqual(destinations, [app.getPath('desktop')])
-        assert.equal(calls.length, 8)
+        assert.equal(calls.length, 9)
         console.log('PASS model folder selection, cancellation and invented name rejection')
       } finally {
         dialog.showMessageBox = originalDialog
         shell.openPath = originalPath
+      }
+      // Use real .lnk parsing in an isolated menu. Never run an actual executable.
+      const originalSpawn = cp.spawn
+      const getPath = app.getPath
+      const originalData = process.env.ProgramData
+      const originalPrograms = process.env.ProgramFiles
+      try {
+        const menu = join(dir, 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+        const file = join(dir, 'Tree.exe')
+        await fs.mkdir(menu, { recursive: true })
+        await fs.writeFile(file, 'not a program')
+        assert.ok(shell.writeShortcutLink(join(menu, 'Tree Notes.lnk'), 'create', { target: file }))
+        process.env.ProgramData = dir
+        process.env.ProgramFiles = dir
+        app.getPath = (name) => (name === 'appData' ? join(dir, 'user') : getPath.call(app, name))
+        const started = []
+        cp.spawn = (file, args, options) => {
+          started.push({ file, args, shell: options.shell })
+          const child = new EventEmitter()
+          child.unref = () => {}
+          queueMicrotask(() => child.emit('spawn'))
+          return child
+        }
+        dialog.showMessageBox = async (_, options) => {
+          assert.ok(options.detail.includes(file))
+          return { response: 1 }
+        }
+        const task = (text) =>
+          run((goal, shown) => window.byocursor.runTask(goal, shown), text, messages)
+        assert.match((await task('打开 Tree Notes')).message, /Tree Notes/)
+        assert.equal(calls.length, 9)
+        replies.push(
+          ...[
+            { action: 'find_apps', query: 'Tree' },
+            { action: 'open_app', id: 1 },
+            { action: 'finish' },
+          ].map((item) => JSON.stringify(item)),
+        )
+        assert.match((await task('能把 Tree 调出来吗？')).message, /Tree Notes/)
+        assert.equal(calls.length, 12)
+        assert.deepEqual(started, Array(2).fill({ file, args: [], shell: false }))
+        assert.match(bodies.at(-2), /"name":"Tree Notes"/)
+        assert.match(bodies.at(-1), /已发出打开请求/)
+        assert.ok(!bodies.slice(-3).join('').includes('byocursor-smoke-'))
+        console.log(
+          'PASS isolated Start Menu, local launch and three-turn text model with no path disclosure',
+        )
+      } finally {
+        process.env.ProgramData = originalData
+        process.env.ProgramFiles = originalPrograms
+        app.getPath = getPath
+        cp.spawn = originalSpawn
+        dialog.showMessageBox = originalDialog
       }
       finish(0)
     } catch (error) {

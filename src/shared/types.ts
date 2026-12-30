@@ -25,6 +25,7 @@ export interface VisionInput extends WireOptions {
 }
 export type VisionResult = { error: string } | { answer: string }
 export interface DesktopBridge {
+  onTaskProgress(listener: (status: string) => void): () => void
   runTask(goal: string, shown: ModelProfile | null): Promise<CommandResult>
   startAgent(ticket: string): Promise<Observation | AgentError>
   planAgent(goal: string): Promise<Plan | AgentError>

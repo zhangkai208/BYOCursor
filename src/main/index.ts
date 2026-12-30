@@ -1,3 +1,4 @@
+import { installTray, showMain } from './tray'
 import { bindSettings } from './settings'
 import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
@@ -21,7 +22,9 @@ function createWindow() {
       sandbox: true,
     },
   })
-  bindSettings(win)
+  const tasks = bindSettings(win)
+  const open = () => showMain(win)
+  installTray(win, open, open, tasks.dismiss)
   win.removeMenu()
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -31,7 +34,6 @@ function createWindow() {
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
-app.whenReady().then(() => {
-  createWindow()
-})
+if (!app.requestSingleInstanceLock()) app.quit()
+else void app.whenReady().then(createWindow)
 app.on('window-all-closed', () => app.quit())

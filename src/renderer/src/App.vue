@@ -29,6 +29,7 @@ const examples = [
   { title: '分析窗口报错', icon: ScanLine, text: '帮我看看这个报错，说明原因和处理办法。' },
 ]
 const collapsed = ref(false)
+const shortcut = ref('')
 const input = ref<HTMLTextAreaElement>()
 const settings = ref<InstanceType<typeof ModelSettings>>()
 const vision = ref<InstanceType<typeof VisionDialog>>()
@@ -36,6 +37,11 @@ const profile = ref<ModelProfile | null>(null)
 const loadError = ref(false)
 onMounted(async () => {
   if (!window.byocursor) return
+  window.byocursor.onDismiss(() => {
+    for (const modal of Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')))
+      modal.close()
+  })
+  shortcut.value = await window.byocursor.shortcut()
   try {
     profile.value = await window.byocursor.loadProfile()
   } catch {
@@ -99,6 +105,9 @@ function keydown(event: KeyboardEvent) {
     return
   event.preventDefault()
   if (!event.repeat) void execute()
+}
+function windowLaunch() {
+  window.byocursor.launch()
 }
 function windowCancel() {
   void window.byocursor.cancelRequest()
@@ -177,6 +186,14 @@ async function execute() {
           <PanelLeft :size="17" />
         </button>
         <span v-if="collapsed">BYOCursor</span><span class="badge">预览版</span>
+        <button
+          v-if="shortcut"
+          class="badge"
+          title="关闭窗口后仍在托盘运行，右键托盘图标可退出"
+          @click="windowLaunch"
+        >
+          快速输入 · {{ shortcut }}
+        </button>
       </header>
       <div class="center">
         <div class="workspace">
@@ -235,7 +252,7 @@ async function execute() {
           </div>
         </div>
       </div>
-      <footer><ShieldCheck :size="15" />简单指令本地处理 · 发送截图和点击窗口前需确认</footer>
+      <footer><ShieldCheck :size="15" />关闭窗口后驻留托盘 · 右键托盘图标可退出</footer>
     </main>
     <VisionDialog ref="vision" :profile="profile" @settings="settings?.open()" />
     <ModelSettings ref="settings" :current="profile" @saved="onSaved" />

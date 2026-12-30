@@ -272,4 +272,5 @@ export function bindAgent(
       }
     }),
   )
+  return stop
 }

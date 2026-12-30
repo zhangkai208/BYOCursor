@@ -49,7 +49,7 @@ export function bindSettings(win: BrowserWindow) {
   })
   const decrypt = async (cipher: string) =>
     (await safeStorage.decryptStringAsync(Buffer.from(cipher, 'base64'))).result
-  bindAgent(win, authorize, select, read, decrypt)
+  const stopAgent = bindAgent(win, authorize, select, read, decrypt)
   let active: AbortController | null = null
   async function run<T>(timeout: number, job: (signal: AbortSignal) => Promise<T>) {
     if (active) return { error: '请先结束当前请求。' }
@@ -181,4 +181,10 @@ export function bindSettings(win: BrowserWindow) {
       saving = false
     }
   })
+  return {
+    dismiss() {
+      active?.abort()
+      stopAgent()
+    },
+  }
 }

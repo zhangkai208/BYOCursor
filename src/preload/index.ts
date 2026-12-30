@@ -2,6 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { DesktopBridge } from '../shared/types'
 
 const api: DesktopBridge = {
+  shortcut: () => ipcRenderer.invoke('desktop:shortcut'),
+  launch: () => ipcRenderer.send('desktop:launch'),
+  onDismiss: (listener) => {
+    ipcRenderer.on('desktop:dismiss', () => listener())
+  },
   onTaskProgress: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, status: string) => listener(status)
     ipcRenderer.on('task:progress', receive)
